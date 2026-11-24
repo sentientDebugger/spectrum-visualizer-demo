@@ -28,3 +28,29 @@ body {
 .start-overlay:focus-visible {
   color: #fff;
 }
+
+/* Debug HUD: fixed bottom-left. Its pixel size is set from DebugHud.ts. */
+.debug-hud {
+  position: fixed;
+  left: 12px;
+  bottom: 12px;
+  border-radius: 6px;
+  pointer-events: none; /* never block clicks or drops on the page */
+  z-index: 5; /* below the start overlay */
+}
+
+/* Shown while a file is dragged over the page. */
+body.drag-over::after {
+  content: 'Drop an audio file to play it';
+  position: fixed;
+  inset: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed #00d5ff;
+  border-radius: 12px;
+  background: rgba(5, 6, 10, 0.6);
+  font-size: 1.25rem;
+  pointer-events: none;
+  z-index: 20;
+}

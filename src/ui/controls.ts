@@ -1,0 +1,147 @@
+import GUI from 'lil-gui';
+import { FFT_SIZES } from '../audio/AudioEngine';
+import type { AudioEngine, SourceKind } from '../audio/AudioEngine';
+import { VOICE_NAMES } from '../audio/testSignal';
+import type { VoiceName } from '../audio/testSignal';
+import type { DebugHud } from './DebugHud';
+
+const SOURCE_OPTIONS: Record<string, SourceKind> = {
+  'test signal': 'test',
+  'audio file': 'file',
+  microphone: 'mic',
+};
+
+// Labels say where each voice lives in the spectrum, so toggling one shows what to look for.
+const VOICE_LABELS: Record<VoiceName, string> = {
+  kick: 'kick · 45–150 Hz',
+  hat: 'hi-hat · 7 kHz +',
+  bass: 'bass · 44–65 Hz',
+  pad: 'pad · 330–660 Hz',
+};
+
+/** Builds the lil-gui panel, plus the hidden file input and page-wide drag-and-drop. */
+export function createControls(engine: AudioEngine, hud: DebugHud): GUI {
+  const fileInput = createFileInput(engine);
+  enableFileDrop(engine);
+
+  const gui = new GUI({ title: 'Spectrum demo' });
+
+  // ── Source ────────────────────────────────────────────────────────────────
+  const sourceFolder = gui.addFolder('Source');
+  // A local copy of the GUI state. The engine stays the source of truth: sync()
+  // copies it back on every engine 'change' event (and after a failed switch).
+  const state = {
+    source: engine.source,
+    file: '',
+    loadFile: () => fileInput.click(),
+    playPause: () => void engine.togglePlay().catch(reportError),
+  };
+
+  const sourceCtrl = sourceFolder
+    .add(state, 'source', SOURCE_OPTIONS)
+    .name('source')
+    .onChange((kind: SourceKind) => {
+      engine.setSource(kind).catch((err: unknown) => {
+        reportError(err);
+        sync(); // e.g. mic permission denied: snap the dropdown back
+      });
+    });
+  sourceFolder.add(state, 'loadFile').name('load file… (or drop one)');
+  const playCtrl = sourceFolder.add(state, 'playPause');
+  const fileCtrl = sourceFolder.add(state, 'file').name('file').disable(); // read-only display
+  const volumeCtrl = sourceFolder.add(engine, 'volume', 0, 1, 0.01).name('volume');
+
+  const voicesFolder = sourceFolder.addFolder('Test signal voices');
+  const voices: Record<VoiceName, boolean> = { kick: true, hat: true, bass: true, pad: true };
+  for (const name of VOICE_NAMES) {
+    voices[name] = engine.testSignal.isVoiceEnabled(name);
+    voicesFolder
+      .add(voices, name)
+      .name(VOICE_LABELS[name])
+      .onChange((on: boolean) => engine.testSignal.setVoiceEnabled(name, on));
+  }
+
+  // ── Analyser ──────────────────────────────────────────────────────────────
+  // These bind straight to the AnalyserNode's own properties.
+  const analyserFolder = gui.addFolder('Analyser');
+  analyserFolder.add(engine.analyser, 'fftSize', FFT_SIZES).name('fftSize');
+  // Each frame's spectrum is blended with the previous one:
+  // out = s · previous + (1 − s) · current. Higher = smoother but laggier.
+  analyserFolder.add(engine.analyser, 'smoothingTimeConstant', 0, 0.99, 0.01).name('smoothing');
+  // The dB window that getByteFrequencyData maps to 0..255. The ranges don't
+  // overlap because the analyser throws if min ≥ max.
+  analyserFolder.add(engine.analyser, 'minDecibels', -130, -50, 1).name('min dB (→ 0)');
+  analyserFolder.add(engine.analyser, 'maxDecibels', -40, 0, 1).name('max dB (→ 255)');
+
+  // ── HUD ───────────────────────────────────────────────────────────────────
+  // listen() re-reads the value every frame, so the checkbox follows the H key too.
+  gui.add(hud, 'visible').name('debug HUD (H)').listen();
+
+  function sync(): void {
+    state.source = engine.source;
+    sourceCtrl.updateDisplay();
+    state.file = engine.fileName ?? '(none)';
+    fileCtrl.updateDisplay();
+    playCtrl.name(engine.playing ? '❚❚ pause file' : '▶ play file').disable(!engine.hasFile);
+    // The mic is always muted at the output (feedback), so volume does nothing then.
+    volumeCtrl.disable(engine.source === 'mic');
+  }
+  engine.addEventListener('change', sync);
+  sync();
+
+  return gui;
+}
+
+function createFileInput(engine: AudioEngine): HTMLInputElement {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'audio/*';
+  input.hidden = true;
+  input.addEventListener('change', () => {
+    const file = input.files?.[0];
+    if (file !== undefined) engine.loadFile(file).catch(reportError);
+    input.value = ''; // so picking the same file again still fires 'change'
+  });
+  document.body.append(input);
+  return input;
+}
+
+function enableFileDrop(engine: AudioEngine): void {
+  // dragenter/dragleave also fire when crossing child elements (the GUI, the HUD),
+  // so count them rather than toggling, or the highlight would flicker.
+  let depth = 0;
+  const setHighlight = (on: boolean): void => {
+    document.body.classList.toggle('drag-over', on);
+  };
+
+  window.addEventListener('dragenter', (e) => {
+    if (!hasFiles(e)) return;
+    depth++;
+    setHighlight(true);
+  });
+  window.addEventListener('dragleave', (e) => {
+    if (!hasFiles(e)) return;
+    depth = Math.max(0, depth - 1);
+    if (depth === 0) setHighlight(false);
+  });
+  window.addEventListener('dragover', (e) => {
+    // Without preventDefault the browser refuses the drop (or opens the file itself).
+    e.preventDefault();
+    if (e.dataTransfer !== null) e.dataTransfer.dropEffect = hasFiles(e) ? 'copy' : 'none';
+  });
+  window.addEventListener('drop', (e) => {
+    e.preventDefault();
+    depth = 0;
+    setHighlight(false);
+    const file = e.dataTransfer?.files[0];
+    if (file !== undefined) engine.loadFile(file).catch(reportError);
+  });
+}
+
+function hasFiles(e: DragEvent): boolean {
+  return e.dataTransfer?.types.includes('Files') ?? false;
+}
+
+function reportError(err: unknown): void {
+  console.error('[audio]', err);
+}

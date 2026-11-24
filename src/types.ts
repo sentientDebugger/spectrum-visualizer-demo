@@ -1,8 +1,10 @@
 import type { Object3D } from 'three';
 
 export interface AudioFeatures {
-  spectrum: Uint8Array;     // raw analyser bins, 0–255 (length = fftSize / 2)
-  waveform: Float32Array;   // time-domain samples, -1..1 (length = fftSize)
+  // <ArrayBuffer>: the analyser's get*Data methods only accept arrays backed by a
+  // plain ArrayBuffer, so these can be filled in place every frame.
+  spectrum: Uint8Array<ArrayBuffer>;   // raw analyser bins, 0–255 (length = fftSize / 2)
+  waveform: Float32Array<ArrayBuffer>; // time-domain samples, -1..1 (length = fftSize)
   bands: Float32Array;      // N log-spaced bands, 0..1, smoothed
   bass: number;             // 0..1 smoothed, ~20–250 Hz
   mid: number;              // 0..1 smoothed, ~250–4000 Hz
