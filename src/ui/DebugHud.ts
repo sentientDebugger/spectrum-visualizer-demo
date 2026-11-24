@@ -1,33 +1,65 @@
 import type { AudioEngine, SourceKind } from '../audio/AudioEngine';
+import { BAND_MAX_HZ, BAND_MIN_HZ } from '../audio/dsp';
+import { RANGE_EDGES_HZ } from '../audio/FeatureExtractor';
+import type { AudioFeatures } from '../types';
 
 // Canvas size in CSS pixels. The backing store is multiplied by devicePixelRatio
 // so lines and text stay crisp on HiDPI ("Retina") screens.
 const W = 440;
-const H = 200;
+const H = 340;
 const PAD = 8;
 const PLOT_L = PAD;
 const PLOT_R = W - PAD;
 const PLOT_W = PLOT_R - PLOT_L;
+
+// Linear raw spectrum + waveform (top half).
 const SPEC_TOP = 24;
 const SPEC_BOTTOM = 128;
 const SPEC_H = SPEC_BOTTOM - SPEC_TOP;
 const AXIS_Y = 132;
 const WAVE_LABEL_Y = 147;
 const WAVE_TOP = 160;
-const WAVE_BOTTOM = H - PAD;
+const WAVE_BOTTOM = 192;
 const WAVE_MID = (WAVE_TOP + WAVE_BOTTOM) / 2;
 const WAVE_HALF = (WAVE_BOTTOM - WAVE_TOP) / 2;
 
-const BASS_EDGE_HZ = 250;
+// Log bands (bottom left) and meters (bottom right).
+const LOG_LABEL_Y = 204;
+const LOG_TOP = 218;
+const LOG_BOTTOM = 288;
+const LOG_H = LOG_BOTTOM - LOG_TOP;
+const LOG_L = PLOT_L;
+const LOG_R = 300;
+const LOG_W = LOG_R - LOG_L;
+const LOG_AXIS_Y = 292;
+const METER_L = 316;
+const METER_SLOT = 30;
+const METER_W = 16;
+
+// Beat row (bottom).
+const BEAT_Y = 314;
+const BEAT_H = 12;
+const BEAT_BAR_L = 44;
+const BEAT_BAR_R = LOG_R;
+const BEAT_BAR_W = BEAT_BAR_R - BEAT_BAR_L;
+const BEAT_VIEW_MAX = 2; // beat energy shown at the right end of the bar
+const LAMP_X = METER_L + 8;
+const LAMP_R = 8;
+
 const LABEL_STEP_HZ = 4000;
+const LOG_LABELS_HZ = [50, 100, 200, 500, 1000, 2000, 5000, 10000];
+const BASS_EDGE_HZ = RANGE_EDGES_HZ[1];
+const BASS_LABEL = `← bass ≤${BASS_EDGE_HZ} Hz`;
 
 const COLOR_BG = 'rgba(8, 10, 18, 0.82)';
 const COLOR_GRID = 'rgba(255, 255, 255, 0.08)';
+const COLOR_TRACK = 'rgba(255, 255, 255, 0.06)';
 const COLOR_TEXT = '#aeb4c8';
 const COLOR_DIM = '#6b7186';
 const COLOR_BASS = 'rgba(255, 170, 60, 0.22)';
 const COLOR_BASS_TEXT = '#ffb347';
 const COLOR_WAVE = '#9cff8a';
+const COLOR_TRIGGER = '#ffffff';
 const FONT = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
 
 const SOURCE_LABEL: Record<SourceKind, string> = {
@@ -42,44 +74,68 @@ interface AxisLabel {
   align: CanvasTextAlign;
 }
 
+type MeterKey = 'bass' | 'mid' | 'treble' | 'level';
+interface Meter {
+  key: MeterKey;
+  label: string;
+  color: string;
+}
+const METERS: readonly Meter[] = [
+  { key: 'bass', label: 'bass', color: COLOR_BASS_TEXT },
+  { key: 'mid', label: 'mid', color: '#00d5ff' },
+  { key: 'treble', label: 'treb', color: '#ff4fd8' },
+  { key: 'level', label: 'lvl', color: COLOR_WAVE },
+];
+
+/** The HUD only needs to know which source is playing and whether audio is running. */
+type HudStatusSource = Pick<AudioEngine, 'source' | 'context'>;
+
 /**
- * A 2D canvas overlay showing the analyser's raw output.
+ * A 2D canvas overlay showing what FeatureExtractor sees. It reads only
+ * AudioFeatures (plus the source name for the status line), never the analyser.
  *
- * The spectrum is drawn on a LINEAR frequency axis on purpose. FFT bins are
+ * Top: the raw spectrum on a LINEAR frequency axis, on purpose. FFT bins are
  * evenly spaced in Hz (binHz apart), but we hear pitch logarithmically: every
  * octave doubles the frequency. So on a linear axis the whole bass region
  * (20–250 Hz, over 3 octaves) gets about 1% of the width, while the top octave
- * alone (12–24 kHz at 48 kHz) takes half. The orange strip on the left marks
- * that squeezed bass. Phase 2 fixes this with log-spaced bands.
+ * alone (11–22 kHz at 44.1 kHz) takes half. The orange strip marks that
+ * squeezed bass.
  *
- * For now it reads the analyser directly; Phase 2 switches it to AudioFeatures.
+ * Bottom: the same audio as LOG-spaced bands. Now the bass (orange) gets about
+ * a third of the width. Then the bass/mid/treble/level meters, and the beat
+ * detector: its raw bass input (linear amplitude), the trigger level it must
+ * cross (white tick), a lamp that flashes with beatPulse, and the beat count.
  */
 export class DebugHud {
-  private readonly engine: AudioEngine;
+  private readonly features: Readonly<AudioFeatures>;
+  private readonly status: HudStatusSource;
   private readonly canvas: HTMLCanvasElement;
   private readonly g: CanvasRenderingContext2D;
   private _visible = true;
   private dpr = 0;
-  private gradient: CanvasGradient | null = null;
+  private specGradient: CanvasGradient | null = null;
+  private logGradient: CanvasGradient | null = null;
 
-  // Reused every frame; reallocated only when fftSize changes. Typed as
-  // <ArrayBuffer> because the analyser methods only accept arrays backed by a
-  // plain ArrayBuffer (not a SharedArrayBuffer).
-  private freq: Uint8Array<ArrayBuffer> = new Uint8Array(0);
-  private wave: Float32Array<ArrayBuffer> = new Float32Array(0);
-
-  // Text is rebuilt only when what it shows changes, not every frame.
+  // Text and axes are rebuilt only when what they show changes, not every frame.
   private readonly axisLabels: AxisLabel[] = [];
-  private readonly bassEdgeX: number;
+  private readonly logAxisLabels: AxisLabel[] = [];
+  private readonly logBassEdgeX = hzToLogX(BASS_EDGE_HZ);
+  private bassEdgeX = PLOT_L;
   private infoText = '';
   private waveText = '';
   private statusText = '';
+  private logText = '';
+  private beatText = '';
   private shownFftSize = 0;
+  private shownSampleRate = 0;
+  private shownBandCount = 0;
+  private shownBeatCount = -1;
   private shownSource: SourceKind | null = null;
   private shownState: AudioContextState | null = null;
 
-  constructor(engine: AudioEngine) {
-    this.engine = engine;
+  constructor(features: Readonly<AudioFeatures>, status: HudStatusSource) {
+    this.features = features;
+    this.status = status;
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'debug-hud';
     this.canvas.style.width = `${W}px`;
@@ -89,13 +145,9 @@ export class DebugHud {
     this.g = g;
     document.body.append(this.canvas);
 
-    // The sample rate is fixed for the context's lifetime, so the axis is too.
-    const nyquist = engine.sampleRate / 2;
-    for (let hz = 0; hz <= nyquist; hz += LABEL_STEP_HZ) {
-      const align: CanvasTextAlign = hz === 0 ? 'left' : hz + LABEL_STEP_HZ > nyquist ? 'right' : 'center';
-      this.axisLabels.push({ x: hzToX(hz, nyquist), text: hz === 0 ? '0' : `${hz / 1000}k`, align });
+    for (const hz of LOG_LABELS_HZ) {
+      this.logAxisLabels.push({ x: hzToLogX(hz), text: hz >= 1000 ? `${hz / 1000}k` : `${hz}`, align: 'center' });
     }
-    this.bassEdgeX = hzToX(BASS_EDGE_HZ, nyquist);
 
     window.addEventListener('keydown', this.onKeyDown);
   }
@@ -113,19 +165,11 @@ export class DebugHud {
     this.visible = !this._visible;
   }
 
-  /** Call once per frame. */
+  /** Call once per frame, after FeatureExtractor.update(). */
   draw(): void {
     if (!this._visible) return;
     this.syncCanvasSize();
-    this.syncBuffers();
     this.syncText();
-
-    const analyser = this.engine.analyser;
-    // Magnitudes are converted to dB, then [minDecibels, maxDecibels] is mapped
-    // to 0..255 (and clamped). That's why loud sounds pin bars to the top.
-    analyser.getByteFrequencyData(this.freq);
-    // The raw samples of the same window, -1..1.
-    analyser.getFloatTimeDomainData(this.wave);
 
     const g = this.g;
     g.clearRect(0, 0, W, H);
@@ -135,18 +179,23 @@ export class DebugHud {
     this.drawBackground();
     this.drawSpectrum();
     this.drawWaveform();
-    this.drawLabels(); // last, so text stays readable on top of the spectrum
+    this.drawBands();
+    this.drawMeters();
+    this.drawBeat();
+    this.drawLabels(); // last, so text stays readable on top of the plots
   }
 
   private drawBackground(): void {
     const g = this.g;
     g.fillStyle = COLOR_GRID;
     for (const label of this.axisLabels) g.fillRect(Math.round(label.x), SPEC_TOP, 1, SPEC_H);
+    for (const label of this.logAxisLabels) g.fillRect(Math.round(label.x), LOG_TOP, 1, LOG_H);
     g.fillRect(PLOT_L, WAVE_MID, PLOT_W, 1);
 
-    // The squeezed bass region.
+    // The bass region: squeezed on the linear axis, roomy on the log axis.
     g.fillStyle = COLOR_BASS;
     g.fillRect(PLOT_L, SPEC_TOP, Math.max(1, this.bassEdgeX - PLOT_L), SPEC_H);
+    g.fillRect(LOG_L, LOG_TOP, this.logBassEdgeX - LOG_L, LOG_H);
   }
 
   private drawLabels(): void {
@@ -155,18 +204,34 @@ export class DebugHud {
     g.fillStyle = COLOR_TEXT;
     g.textAlign = 'left';
     g.fillText(this.infoText, PAD, 6);
+    g.fillText(this.logText, LOG_L, LOG_LABEL_Y);
+    g.fillText('beat', PAD, BEAT_Y + 1);
+    g.fillText(this.beatText, LAMP_X + LAMP_R + 8, BEAT_Y + 1);
     g.fillStyle = COLOR_DIM;
     g.textAlign = 'right';
     g.fillText(this.statusText, W - PAD, 6);
+    g.fillText('linear · raw bins', PLOT_R, SPEC_TOP + 2);
 
     g.fillStyle = COLOR_BASS_TEXT;
     g.textAlign = 'left';
-    g.fillText('← bass ≤250 Hz', this.bassEdgeX + 3, SPEC_TOP + 2);
+    g.fillText(BASS_LABEL, this.bassEdgeX + 3, SPEC_TOP + 2);
+    g.fillStyle = COLOR_BG; // a backdrop: this label sits on top of the tallest bars
+    g.fillRect(LOG_L, LOG_TOP, 30, 13);
+    g.fillStyle = COLOR_BASS_TEXT;
+    g.fillText('bass', LOG_L + 3, LOG_TOP + 2);
 
     g.fillStyle = COLOR_DIM;
     for (const label of this.axisLabels) {
       g.textAlign = label.align;
       g.fillText(label.text, label.x, AXIS_Y);
+    }
+    for (const label of this.logAxisLabels) {
+      g.textAlign = label.align;
+      g.fillText(label.text, label.x, LOG_AXIS_Y);
+    }
+    g.textAlign = 'center';
+    for (let i = 0; i < METERS.length; i++) {
+      g.fillText(METERS[i].label, METER_L + i * METER_SLOT + METER_W / 2, LOG_AXIS_Y);
     }
     g.textAlign = 'left';
     g.fillText(this.waveText, PLOT_L, WAVE_LABEL_Y);
@@ -174,7 +239,7 @@ export class DebugHud {
 
   private drawSpectrum(): void {
     const g = this.g;
-    const freq = this.freq;
+    const freq = this.features.spectrum;
     const bins = freq.length;
 
     // One x position per pixel column. Usually several bins share a column, so
@@ -192,13 +257,13 @@ export class DebugHud {
     }
     g.lineTo(PLOT_R, SPEC_BOTTOM);
     g.closePath();
-    if (this.gradient !== null) g.fillStyle = this.gradient;
+    if (this.specGradient !== null) g.fillStyle = this.specGradient;
     g.fill();
   }
 
   private drawWaveform(): void {
     const g = this.g;
-    const wave = this.wave;
+    const wave = this.features.waveform;
     const n = wave.length;
 
     g.beginPath();
@@ -211,6 +276,70 @@ export class DebugHud {
     g.strokeStyle = COLOR_WAVE;
     g.lineWidth = 1;
     g.stroke();
+  }
+
+  /**
+   * One bar per log band, equally wide. Because the bands are log-spaced, equal
+   * widths ARE a log frequency axis. At small fftSizes the leftmost bars move
+   * in identical groups: those bands share FFT bins (see bandBinRanges).
+   */
+  private drawBands(): void {
+    const g = this.g;
+    const bands = this.features.bands;
+    const n = bands.length;
+    const step = LOG_W / n;
+    const gap = step >= 3 ? 1 : 0;
+    if (this.logGradient !== null) g.fillStyle = this.logGradient;
+    for (let i = 0; i < n; i++) {
+      const h = bands[i] * LOG_H;
+      const x0 = LOG_L + i * step;
+      g.fillRect(x0, LOG_BOTTOM - h, Math.max(1, step - gap), h);
+    }
+  }
+
+  private drawMeters(): void {
+    const g = this.g;
+    const f = this.features;
+    for (let i = 0; i < METERS.length; i++) {
+      const m = METERS[i];
+      const x = METER_L + i * METER_SLOT;
+      const h = f[m.key] * LOG_H;
+      g.fillStyle = COLOR_TRACK;
+      g.fillRect(x, LOG_TOP, METER_W, LOG_H);
+      g.fillStyle = m.color;
+      g.fillRect(x, LOG_BOTTOM - h, METER_W, h);
+    }
+  }
+
+  /**
+   * The beat detector's raw input vs. its trigger level: a beat fires when the
+   * bar first pokes past the white tick. The faint mark is 1.0 (a bass bin at
+   * the analyser's maxDecibels); loud kicks can go past it.
+   */
+  private drawBeat(): void {
+    const g = this.g;
+    const f = this.features;
+    g.fillStyle = COLOR_TRACK;
+    g.fillRect(BEAT_BAR_L, BEAT_Y, BEAT_BAR_W, BEAT_H);
+    g.fillStyle = COLOR_GRID;
+    g.fillRect(beatX(1), BEAT_Y, 1, BEAT_H);
+    g.fillStyle = COLOR_BASS_TEXT;
+    g.fillRect(BEAT_BAR_L, BEAT_Y, beatX(f.beatEnergy) - BEAT_BAR_L, BEAT_H);
+    g.fillStyle = COLOR_TRIGGER;
+    g.fillRect(beatX(f.beatTrigger) - 1, BEAT_Y - 3, 2, BEAT_H + 6);
+
+    // The lamp: beatPulse is 1 on a beat and decays, so the flash fades out smoothly.
+    const cy = BEAT_Y + BEAT_H / 2;
+    g.beginPath();
+    g.arc(LAMP_X, cy, LAMP_R, 0, Math.PI * 2);
+    g.fillStyle = COLOR_TRACK;
+    g.fill();
+    if (f.beatPulse > 0.01) {
+      g.globalAlpha = f.beatPulse;
+      g.fillStyle = '#ff3d6e';
+      g.fill();
+      g.globalAlpha = 1;
+    }
   }
 
   /** Matches the backing store to devicePixelRatio, which changes when the window moves to another screen. */
@@ -227,38 +356,46 @@ export class DebugHud {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.font = FONT;
     g.textBaseline = 'top';
-    this.gradient = g.createLinearGradient(0, SPEC_BOTTOM, 0, SPEC_TOP);
-    this.gradient.addColorStop(0, '#1e5bff');
-    this.gradient.addColorStop(0.6, '#00d5ff');
-    this.gradient.addColorStop(1, '#ff4fd8');
-  }
-
-  private syncBuffers(): void {
-    const analyser = this.engine.analyser;
-    if (this.freq.length !== analyser.frequencyBinCount) {
-      // frequencyBinCount = fftSize / 2: frequencies above Nyquist (sampleRate / 2)
-      // can't be represented, so only half the FFT output is useful.
-      this.freq = new Uint8Array(analyser.frequencyBinCount);
-      this.wave = new Float32Array(analyser.fftSize);
-    }
+    this.specGradient = verticalGradient(g, SPEC_BOTTOM, SPEC_TOP);
+    this.logGradient = verticalGradient(g, LOG_BOTTOM, LOG_TOP);
   }
 
   private syncText(): void {
-    const engine = this.engine;
-    const fftSize = engine.analyser.fftSize;
-    if (fftSize !== this.shownFftSize) {
-      this.shownFftSize = fftSize;
-      const windowMs = (fftSize / engine.sampleRate) * 1000;
-      this.infoText = `${engine.sampleRate} Hz · fft ${fftSize} · ${fftSize / 2} bins · bin ${engine.binHz.toFixed(2)} Hz`;
+    const f = this.features;
+    if (f.sampleRate !== this.shownSampleRate) {
+      // The linear axis depends on the sample rate (it ends at Nyquist = sampleRate / 2).
+      this.shownSampleRate = f.sampleRate;
+      const nyquist = f.sampleRate / 2;
+      this.axisLabels.length = 0;
+      for (let hz = 0; hz <= nyquist; hz += LABEL_STEP_HZ) {
+        const align: CanvasTextAlign = hz === 0 ? 'left' : hz + LABEL_STEP_HZ > nyquist ? 'right' : 'center';
+        this.axisLabels.push({ x: hzToX(hz, nyquist), text: hz === 0 ? '0' : `${hz / 1000}k`, align });
+      }
+      this.bassEdgeX = hzToX(BASS_EDGE_HZ, nyquist);
+      this.shownFftSize = 0; // force the info text to refresh too
+    }
+    if (f.fftSize !== this.shownFftSize) {
+      this.shownFftSize = f.fftSize;
+      const windowMs = (f.fftSize / f.sampleRate) * 1000;
+      this.infoText = `${f.sampleRate} Hz · fft ${f.fftSize} · ${f.fftSize / 2} bins · bin ${f.binHz.toFixed(2)} Hz`;
       // The FFT looks at the last fftSize samples, so that's also the stretch of
       // time the waveform shows (and roughly how far the analysis lags behind).
       this.waveText = `waveform · last ${windowMs.toFixed(1)} ms (fftSize samples)`;
     }
-    const state = engine.context.state;
-    if (engine.source !== this.shownSource || state !== this.shownState) {
-      this.shownSource = engine.source;
+    if (f.bands.length !== this.shownBandCount) {
+      this.shownBandCount = f.bands.length;
+      this.logText = `log bands · ${f.bands.length} · ${BAND_MIN_HZ} Hz–${BAND_MAX_HZ / 1000} kHz`;
+    }
+    if (f.beatCount !== this.shownBeatCount) {
+      this.shownBeatCount = f.beatCount;
+      this.beatText = `beats ${f.beatCount}`;
+    }
+    const state = this.status.context.state;
+    const source = this.status.source;
+    if (source !== this.shownSource || state !== this.shownState) {
+      this.shownSource = source;
       this.shownState = state;
-      this.statusText = state === 'running' ? SOURCE_LABEL[engine.source] : `${SOURCE_LABEL[engine.source]} (${state})`;
+      this.statusText = state === 'running' ? SOURCE_LABEL[source] : `${SOURCE_LABEL[source]} (${state})`;
     }
   }
 
@@ -273,4 +410,22 @@ export class DebugHud {
 
 function hzToX(hz: number, nyquist: number): number {
   return PLOT_L + (hz / nyquist) * PLOT_W;
+}
+
+/** x of a beat-energy value on the beat row, clamped to the bar. */
+function beatX(value: number): number {
+  return BEAT_BAR_L + Math.min(1, Math.max(0, value / BEAT_VIEW_MAX)) * BEAT_BAR_W;
+}
+
+/** x of a frequency on the log-bands axis: equal ratios → equal distances. */
+function hzToLogX(hz: number): number {
+  return LOG_L + (Math.log(hz / BAND_MIN_HZ) / Math.log(BAND_MAX_HZ / BAND_MIN_HZ)) * LOG_W;
+}
+
+function verticalGradient(g: CanvasRenderingContext2D, bottom: number, top: number): CanvasGradient {
+  const gradient = g.createLinearGradient(0, bottom, 0, top);
+  gradient.addColorStop(0, '#1e5bff');
+  gradient.addColorStop(0.6, '#00d5ff');
+  gradient.addColorStop(1, '#ff4fd8');
+  return gradient;
 }

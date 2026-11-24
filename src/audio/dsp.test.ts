@@ -1,0 +1,284 @@
+import { describe, expect, it } from 'vitest';
+import {
+  BAND_MAX_HZ,
+  BAND_MIN_HZ,
+  BeatDetector,
+  averageAmplitude,
+  averageRange,
+  bandBinRanges,
+  binToFrequency,
+  clamp01,
+  damp,
+  dampAttackRelease,
+  dbToAmplitude,
+  frequencyToBin,
+  logBandEdges,
+  rms,
+} from './dsp';
+
+const SAMPLE_RATES = [44100, 48000];
+const FFT_SIZES = [512, 2048, 8192];
+
+describe('frequencyToBin / binToFrequency', () => {
+  for (const sampleRate of SAMPLE_RATES) {
+    for (const fftSize of FFT_SIZES) {
+      const binHz = sampleRate / fftSize;
+
+      it(`bin → Hz → bin is exact at ${sampleRate} Hz, fft ${fftSize}`, () => {
+        for (let bin = 1; bin < fftSize / 2; bin++) {
+          expect(frequencyToBin(binToFrequency(bin, sampleRate, fftSize), sampleRate, fftSize)).toBe(bin);
+        }
+      });
+
+      it(`Hz → bin → Hz lands within half a bin at ${sampleRate} Hz, fft ${fftSize}`, () => {
+        // Start above one bin: lower frequencies clamp to bin 1 (DC is skipped).
+        for (let hz = binHz; hz < 20000; hz *= 1.07) {
+          const back = binToFrequency(frequencyToBin(hz, sampleRate, fftSize), sampleRate, fftSize);
+          expect(Math.abs(back - hz)).toBeLessThanOrEqual(binHz / 2 + 1e-9);
+        }
+      });
+    }
+
+    it(`skips bin 0 and clamps to the last usable bin at ${sampleRate} Hz`, () => {
+      expect(frequencyToBin(0, sampleRate, 2048)).toBe(1);
+      expect(frequencyToBin(sampleRate, sampleRate, 2048)).toBe(1023);
+    });
+  }
+
+  it('bin 1 at fft 2048 and 44.1 kHz is 21.5 Hz wide', () => {
+    expect(binToFrequency(1, 44100, 2048)).toBeCloseTo(21.533, 3);
+  });
+});
+
+describe('logBandEdges', () => {
+  for (const count of [1, 16, 64, 128]) {
+    it(`${count} bands: count + 1 edges, increasing, from fMin to fMax`, () => {
+      const edges = logBandEdges(count);
+      expect(edges.length).toBe(count + 1);
+      expect(edges[0]).toBe(BAND_MIN_HZ);
+      expect(edges[count]).toBe(BAND_MAX_HZ);
+      for (let k = 1; k <= count; k++) expect(edges[k]).toBeGreaterThan(edges[k - 1]);
+    });
+  }
+
+  it('spaces edges by a constant ratio (equal musical intervals)', () => {
+    const edges = logBandEdges(10, 20, 20480); // 10 octaves → each band is one octave
+    for (let k = 1; k <= 10; k++) expect(edges[k] / edges[k - 1]).toBeCloseTo(2, 10);
+  });
+
+  it('rejects invalid arguments', () => {
+    expect(() => logBandEdges(0)).toThrow(RangeError);
+    expect(() => logBandEdges(2.5)).toThrow(RangeError);
+    expect(() => logBandEdges(8, 100, 50)).toThrow(RangeError);
+  });
+});
+
+describe('bandBinRanges', () => {
+  for (const sampleRate of SAMPLE_RATES) {
+    for (const fftSize of [512, 8192]) {
+      for (const count of [16, 64, 128]) {
+        it(`${count} bands at ${sampleRate} Hz, fft ${fftSize}: every band has ≥1 bin, all in range`, () => {
+          const { start, end } = bandBinRanges(logBandEdges(count), sampleRate, fftSize);
+          expect(start.length).toBe(count);
+          for (let i = 0; i < count; i++) {
+            expect(start[i]).toBeGreaterThanOrEqual(1); // DC skipped
+            expect(end[i]).toBeGreaterThan(start[i]);
+            expect(end[i]).toBeLessThanOrEqual(fftSize / 2);
+            if (i > 0) expect(start[i]).toBeGreaterThanOrEqual(start[i - 1]);
+          }
+        });
+      }
+    }
+  }
+
+  it('a larger fftSize gives the low bands bins of their own (resolution trade-off)', () => {
+    const edges = logBandEdges(64);
+    const distinctStarts = (fftSize: number): number => new Set(bandBinRanges(edges, 44100, fftSize).start).size;
+    // At 512 the lowest bands share bins; at 8192 most of them don't.
+    expect(distinctStarts(512)).toBeLessThan(distinctStarts(8192));
+    expect(distinctStarts(512)).toBeLessThan(64);
+  });
+
+  it('covers the bins between the edges without gaps when bands are wider than bins', () => {
+    // 3 wide ranges like bass/mid/treble at fft 2048, 44.1 kHz.
+    const { start, end } = bandBinRanges([20, 250, 4000, 16000], 44100, 2048);
+    expect([start[0], end[0]]).toEqual([1, 12]); // 21.5–236.9 Hz
+    expect(start[1]).toBe(end[0]);
+    expect(start[2]).toBe(end[1]);
+  });
+});
+
+describe('averageRange, rms, clamp01', () => {
+  it('averages a half-open range', () => {
+    const data = new Uint8Array([0, 10, 20, 30, 255]);
+    expect(averageRange(data, 1, 4)).toBe(20);
+    expect(averageRange(data, 2, 2)).toBe(0);
+  });
+
+  it('rms of a sine is amplitude / √2', () => {
+    const n = 2048;
+    const amplitude = 0.6;
+    const wave = new Float32Array(n);
+    // 8 whole cycles in the window, so the average isn't biased by a partial cycle.
+    for (let i = 0; i < n; i++) wave[i] = amplitude * Math.sin((2 * Math.PI * 8 * i) / n);
+    expect(rms(wave)).toBeCloseTo(amplitude / Math.SQRT2, 5);
+    expect(rms(new Float32Array(0))).toBe(0);
+  });
+
+  it('dbToAmplitude: 0 dB = 1, −20 dB = 0.1, −6 dB ≈ ½, −∞ dB = 0', () => {
+    expect(dbToAmplitude(0)).toBe(1);
+    expect(dbToAmplitude(-20)).toBeCloseTo(0.1, 12);
+    expect(dbToAmplitude(-6)).toBeCloseTo(0.5, 2);
+    expect(dbToAmplitude(-Infinity)).toBe(0);
+  });
+
+  it('averageAmplitude averages linear amplitude relative to a reference dB', () => {
+    const db = new Float32Array([-Infinity, -30, -30, -50, -Infinity]);
+    expect(averageAmplitude(db, 1, 3, -30)).toBeCloseTo(1, 6); // two bins at the reference
+    expect(averageAmplitude(db, 1, 5, -30)).toBeCloseTo((1 + 1 + 0.1 + 0) / 4, 6);
+    expect(averageAmplitude(db, 2, 2, -30)).toBe(0);
+  });
+
+  it('(why linear) +6 dB doubles the amplitude but barely moves a dB-scaled value', () => {
+    const toByte01 = (dB: number): number => (dB - -100) / (-30 - -100); // analyser default dB window
+    expect(toByte01(-32) / toByte01(-38)).toBeLessThan(1.1);
+    expect(dbToAmplitude(-32) / dbToAmplitude(-38)).toBeCloseTo(2, 1);
+  });
+
+  it('clamps to 0..1', () => {
+    expect(clamp01(-0.5)).toBe(0);
+    expect(clamp01(0.25)).toBe(0.25);
+    expect(clamp01(3)).toBe(1);
+  });
+});
+
+/** Steps `damp` from `start` toward `target` for `seconds` at `fps`. */
+function runDamp(start: number, target: number, lambda: number, seconds: number, fps: number): number {
+  let x = start;
+  const frames = Math.round(seconds * fps);
+  for (let i = 0; i < frames; i++) x = damp(x, target, lambda, 1 / fps);
+  return x;
+}
+
+describe('damp', () => {
+  it('converges to the target', () => {
+    expect(runDamp(0, 1, 6, 3, 60)).toBeCloseTo(1, 6);
+    expect(runDamp(1, 0, 6, 3, 60)).toBeCloseTo(0, 6);
+  });
+
+  it('never overshoots, even with a huge dt', () => {
+    expect(damp(0, 1, 6, 1000)).toBeLessThanOrEqual(1);
+    expect(damp(0, 1, 6, 0)).toBe(0);
+  });
+
+  it('reaches 63% of the way after 1/λ seconds', () => {
+    expect(runDamp(0, 1, 4, 0.25, 60)).toBeCloseTo(1 - Math.exp(-1), 6);
+  });
+
+  it('gives the same result at 30, 60, 120 and 144 fps over the same time', () => {
+    const at60 = runDamp(0, 1, 5, 0.5, 60);
+    for (const fps of [30, 120, 144]) expect(runDamp(0, 1, 5, 0.5, fps)).toBeCloseTo(at60, 9);
+  });
+
+  it('(contrast) a fixed per-frame factor is NOT frame-rate independent', () => {
+    // 0.1 s of `x += (1 − x) · 0.1`: 6 steps at 60 fps (→ 0.47), 12 at 120 fps (→ 0.72).
+    const naive = (fps: number): number => {
+      let x = 0;
+      for (let i = 0; i < fps * 0.1; i++) x += (1 - x) * 0.1;
+      return x;
+    };
+    expect(naive(120) - naive(60)).toBeGreaterThan(0.2);
+  });
+
+  it('attack/release: rises fast, falls slowly', () => {
+    const up = dampAttackRelease(0, 1, 30, 3, 1 / 60);
+    const down = dampAttackRelease(1, 0, 30, 3, 1 / 60);
+    expect(up).toBeGreaterThan(1 - down); // the rise covers more ground than the fall
+    expect(up).toBeCloseTo(1 - Math.exp(-30 / 60), 9);
+    expect(down).toBeCloseTo(Math.exp(-3 / 60), 9);
+  });
+});
+
+/**
+ * Feeds a BeatDetector `seconds` of frames at `fps`, with energy(t) from the
+ * callback, and returns the times at which it fired.
+ */
+function runBeats(det: BeatDetector, energy: (t: number) => number, seconds: number, fps = 60): number[] {
+  const beats: number[] = [];
+  const dt = 1 / fps;
+  const frames = Math.round(seconds * fps);
+  for (let i = 0; i < frames; i++) {
+    const t = i * dt;
+    if (det.update(energy(t), dt)) beats.push(t);
+  }
+  return beats;
+}
+
+/** A spike train: `peak` for `width` seconds every `period` seconds (starting at `offset`), else `base`. */
+function spikes(base: number, peak: number, period: number, width: number, offset = 0.25) {
+  return (t: number): number => (t >= offset && (t - offset) % period < width ? peak : base);
+}
+
+describe('BeatDetector', () => {
+  it('fires once per spike on a 120 BPM spike train (60 fps)', () => {
+    const det = new BeatDetector();
+    // 50 ms spikes (3 frames) every 0.5 s on a low baseline, for 10 s: 20 spikes.
+    const beats = runBeats(det, spikes(0.1, 0.8, 0.5, 0.05), 10);
+    expect(beats.length).toBe(20);
+    expect(det.count).toBe(20);
+    for (let i = 0; i < beats.length; i++) expect(beats[i]).toBeCloseTo(0.25 + i * 0.5, 6);
+  });
+
+  it('gives the same beats at 144 fps', () => {
+    const beats = runBeats(new BeatDetector(), spikes(0.1, 0.8, 0.5, 0.05), 10, 144);
+    expect(beats.length).toBe(20);
+  });
+
+  it('respects the cooldown when spikes come faster than it', () => {
+    const det = new BeatDetector({ cooldown: 0.25 });
+    // A spike every 0.1 s: without a cooldown that would be 10 beats per second.
+    const beats = runBeats(det, spikes(0.1, 0.8, 0.1, 1 / 60), 5);
+    expect(beats.length).toBeGreaterThan(0);
+    for (let i = 1; i < beats.length; i++) expect(beats[i] - beats[i - 1]).toBeGreaterThanOrEqual(0.25 - 1e-9);
+    expect(beats.length).toBeLessThanOrEqual(Math.floor(5 / 0.25) + 1);
+  });
+
+  it('does not fire on a constant level', () => {
+    const det = new BeatDetector();
+    expect(runBeats(det, () => 0.6, 5)).toEqual([]);
+    expect(det.average).toBeCloseTo(0.6, 9);
+  });
+
+  it('does not fire below the floor, however big the relative jump', () => {
+    const det = new BeatDetector({ floor: 0.15 });
+    // 0.01 → 0.12 is a 12× jump, but the spikes never reach the floor.
+    expect(runBeats(det, spikes(0.01, 0.12, 0.5, 0.05), 5)).toEqual([]);
+  });
+
+  it('fires once for a step up to a louder level, not repeatedly while the average catches up', () => {
+    const det = new BeatDetector();
+    const beats = runBeats(det, (t) => (t < 1 ? 0.3 : 0.7), 4);
+    expect(beats.length).toBe(1);
+    expect(beats[0]).toBeCloseTo(1, 6);
+  });
+
+  it('sets pulse to 1 on a beat and decays it toward 0', () => {
+    const det = new BeatDetector();
+    det.update(0.1, 1 / 60);
+    expect(det.update(0.9, 1 / 60)).toBe(true);
+    expect(det.pulse).toBe(1);
+    for (let i = 0; i < 30; i++) det.update(0.1, 1 / 60);
+    expect(det.pulse).toBeCloseTo(Math.exp(-det.pulseLambda * 0.5), 9);
+    expect(det.pulse).toBeLessThan(0.1);
+  });
+
+  it('reset() clears the count and the average', () => {
+    const det = new BeatDetector();
+    runBeats(det, spikes(0.1, 0.8, 0.5, 0.05), 2);
+    expect(det.count).toBeGreaterThan(0);
+    det.reset();
+    expect(det.count).toBe(0);
+    expect(det.average).toBe(0);
+    expect(det.pulse).toBe(0);
+  });
+});

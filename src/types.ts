@@ -1,5 +1,11 @@
 import type { Object3D } from 'three';
 
+/**
+ * Everything visuals know about the audio, refreshed once per frame by
+ * FeatureExtractor. One object, mutated in place. The arrays are replaced
+ * (new length) when fftSize or the band count changes, so read the field each
+ * frame instead of keeping a reference to the array.
+ */
 export interface AudioFeatures {
   // <ArrayBuffer>: the analyser's get*Data methods only accept arrays backed by a
   // plain ArrayBuffer, so these can be filled in place every frame.
@@ -15,6 +21,10 @@ export interface AudioFeatures {
   beatCount: number;        // total beats since start (debugging)
   sampleRate: number;
   binHz: number;            // width of one FFT bin in Hz = sampleRate / fftSize
+  fftSize: number;          // analyser window length in samples (bins = fftSize / 2)
+  // Debug view of the beat detector (the HUD's "beat" row):
+  beatEnergy: number;       // its input: raw bass amplitude, linear, 1 = analyser maxDecibels (≥ 0, can exceed 1)
+  beatTrigger: number;      // beatEnergy must cross this for a beat: max(floor, running average × threshold)
 }
 
 export interface Visual {

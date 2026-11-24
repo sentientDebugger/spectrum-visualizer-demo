@@ -1,6 +1,7 @@
 import GUI from 'lil-gui';
 import { FFT_SIZES } from '../audio/AudioEngine';
 import type { AudioEngine, SourceKind } from '../audio/AudioEngine';
+import type { FeatureExtractor } from '../audio/FeatureExtractor';
 import { VOICE_NAMES } from '../audio/testSignal';
 import type { VoiceName } from '../audio/testSignal';
 import type { DebugHud } from './DebugHud';
@@ -20,7 +21,7 @@ const VOICE_LABELS: Record<VoiceName, string> = {
 };
 
 /** Builds the lil-gui panel, plus the hidden file input and page-wide drag-and-drop. */
-export function createControls(engine: AudioEngine, hud: DebugHud): GUI {
+export function createControls(engine: AudioEngine, extractor: FeatureExtractor, hud: DebugHud): GUI {
   const fileInput = createFileInput(engine);
   enableFileDrop(engine);
 
@@ -72,6 +73,21 @@ export function createControls(engine: AudioEngine, hud: DebugHud): GUI {
   // overlap because the analyser throws if min ≥ max.
   analyserFolder.add(engine.analyser, 'minDecibels', -130, -50, 1).name('min dB (→ 0)');
   analyserFolder.add(engine.analyser, 'maxDecibels', -40, 0, 1).name('max dB (→ 255)');
+
+  // ── Analysis ──────────────────────────────────────────────────────────────
+  // These bind straight to FeatureExtractor / BeatDetector fields; the next
+  // update() picks them up (a new band count rebuilds the band mapping).
+  const analysisFolder = gui.addFolder('Analysis');
+  analysisFolder.add(extractor, 'bandCount', 16, 128, 1).name('log bands');
+  analysisFolder.add(extractor, 'sensitivity', 0.25, 4, 0.05).name('sensitivity (gain)');
+  analysisFolder.add(extractor, 'levelGain', 0.5, 10, 0.1).name('level gain (× RMS)');
+  // Smoothing speeds, λ per second: higher = faster. Attack is for rising values, release for falling.
+  analysisFolder.add(extractor, 'attack', 1, 60, 1).name('attack λ');
+  analysisFolder.add(extractor, 'release', 0.5, 30, 0.5).name('release λ');
+  const beat = extractor.beatDetector;
+  analysisFolder.add(beat, 'threshold', 1, 3, 0.01).name('beat threshold (× avg)');
+  analysisFolder.add(beat, 'floor', 0, 1, 0.01).name('beat floor');
+  analysisFolder.add(beat, 'cooldown', 0.05, 1, 0.01).name('beat cooldown (s)');
 
   // ── HUD ───────────────────────────────────────────────────────────────────
   // listen() re-reads the value every frame, so the checkbox follows the H key too.
