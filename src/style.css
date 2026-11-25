@@ -29,6 +29,15 @@ body {
   color: #fff;
 }
 
+/* The WebGL canvas fills the window behind everything else. It receives the
+   pointer events, so dragging the empty page orbits the camera. */
+.stage-canvas {
+  position: fixed;
+  inset: 0;
+  display: block;
+  z-index: 0;
+}
+
 /* Debug HUD: fixed bottom-left. Its pixel size is set from DebugHud.ts. */
 .debug-hud {
   position: fixed;

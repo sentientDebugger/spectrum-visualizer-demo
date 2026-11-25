@@ -4,6 +4,8 @@ import type { AudioEngine, SourceKind } from '../audio/AudioEngine';
 import type { FeatureExtractor } from '../audio/FeatureExtractor';
 import { VOICE_NAMES } from '../audio/testSignal';
 import type { VoiceName } from '../audio/testSignal';
+import type { SpectrumRing } from '../visuals/SpectrumRing';
+import type { Stage } from '../visuals/Stage';
 import type { DebugHud } from './DebugHud';
 
 const SOURCE_OPTIONS: Record<string, SourceKind> = {
@@ -21,7 +23,13 @@ const VOICE_LABELS: Record<VoiceName, string> = {
 };
 
 /** Builds the lil-gui panel, plus the hidden file input and page-wide drag-and-drop. */
-export function createControls(engine: AudioEngine, extractor: FeatureExtractor, hud: DebugHud): GUI {
+export function createControls(
+  engine: AudioEngine,
+  extractor: FeatureExtractor,
+  hud: DebugHud,
+  stage: Stage,
+  ring: SpectrumRing,
+): GUI {
   const fileInput = createFileInput(engine);
   enableFileDrop(engine);
 
@@ -88,6 +96,17 @@ export function createControls(engine: AudioEngine, extractor: FeatureExtractor,
   analysisFolder.add(beat, 'threshold', 1, 3, 0.01).name('beat threshold (× avg)');
   analysisFolder.add(beat, 'floor', 0, 1, 0.01).name('beat floor');
   analysisFolder.add(beat, 'cooldown', 0.05, 1, 0.01).name('beat cooldown (s)');
+
+  // ── Ring ──────────────────────────────────────────────────────────────────
+  const ringFolder = gui.addFolder('Ring');
+  ringFolder.add(ring, 'radius', 1, 6, 0.05);
+  ringFolder.add(ring, 'maxHeight', 0.5, 8, 0.1).name('max height');
+  ringFolder.add(ring, 'visible');
+
+  // ── Stage ─────────────────────────────────────────────────────────────────
+  const stageFolder = gui.addFolder('Stage');
+  stageFolder.add(stage.controls, 'autoRotate').name('auto-rotate');
+  stageFolder.add(stage, 'statsVisible').name('stats (fps)');
 
   // ── HUD ───────────────────────────────────────────────────────────────────
   // listen() re-reads the value every frame, so the checkbox follows the H key too.
