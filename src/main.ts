@@ -31,7 +31,7 @@ async function main(): Promise<void> {
   // continuation runs right after it in the same task, so we still count as
   // "inside the click". Don't put another `await` before this line.
   const engine = new AudioEngine();
-  const extractor = new FeatureExtractor(engine.analyser);
+  const extractor = new FeatureExtractor(engine.spectrumAnalyser, engine.fastAnalyser);
   const hud = new DebugHud(extractor.features, engine);
 
   // The Stage owns the renderer, camera and render loop. The canvas sits behind

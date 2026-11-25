@@ -8,7 +8,12 @@ interface MicInput {
 }
 
 /** fftSize values offered in the GUI. The analyser accepts any power of two from 32 to 32768. */
-export const FFT_SIZES: readonly number[] = [512, 1024, 2048, 4096, 8192];
+export const FFT_SIZES: readonly number[] = [512, 1024, 2048, 4096, 8192, 16384, 32768];
+
+/** The fast analyser's window: short enough (46 ms at 44.1 kHz) to catch a kick the moment it lands. */
+const FAST_FFT_SIZE = 2048;
+/** The spectrum analyser's default window: 186 ms at 44.1 kHz, bins ~5.4 Hz wide (see binHz). */
+const SPECTRUM_FFT_SIZE = 8192;
 
 /**
  * Owns the single AudioContext and the audio graph.
@@ -19,12 +24,20 @@ export const FFT_SIZES: readonly number[] = [512, 1024, 2048, 4096, 8192];
  * Ours is:
  *
  *     test signal ─┐
- *     <audio> file ┼─▶ AnalyserNode ─▶ outputGain (volume) ─▶ destination
+ *     <audio> file ┼─▶ spectrumAnalyser ─▶ fastAnalyser ─▶ outputGain (volume) ─▶ destination
  *     microphone ──┘
  *
- * Exactly one source is connected at a time. The analyser sits *before* the
+ * Exactly one source is connected at a time. Both analysers sit *before* the
  * volume control, so turning the volume down changes what you hear but not what
  * the HUD sees, and the microphone can be analysed while muted.
+ *
+ * Why TWO analysers on the same signal: an FFT trades time for frequency.
+ * A long window (8192 samples, 186 ms) has narrow bins that separate nearby
+ * bass notes, but it smears a kick over its whole length and reacts late. A
+ * short window (2048, 46 ms) reacts fast but its 21.5 Hz bins blur the bass
+ * together. Bars want the first; beat detection and meters want the second.
+ * They are chained because an AnalyserNode passes its input through unchanged,
+ * so the graph pulling audio toward the speakers runs both.
  *
  * Construct it inside a user gesture (see main.ts).
  *
@@ -33,8 +46,17 @@ export const FFT_SIZES: readonly number[] = [512, 1024, 2048, 4096, 8192];
  */
 export class AudioEngine extends EventTarget {
   readonly context: AudioContext;
-  /** Read it every frame with getByteFrequencyData / getFloatTimeDomainData. Its settings are safe to change. */
-  readonly analyser: AnalyserNode;
+  /**
+   * Long window, fine frequency detail: feeds `spectrum` and the log bands.
+   * Read it every frame. Its settings (fftSize, smoothing) are safe to change.
+   */
+  readonly spectrumAnalyser: AnalyserNode;
+  /**
+   * Short fixed window (2048), fast reaction: feeds bass/mid/treble, level,
+   * beats and the waveform. Deliberately not adjustable, so those signals
+   * behave the same whatever the spectrum analyser is set to.
+   */
+  readonly fastAnalyser: AnalyserNode;
   readonly testSignal: TestSignal;
 
   private readonly outputGain: GainNode;
@@ -56,13 +78,18 @@ export class AudioEngine extends EventTarget {
     // browsers (Safari) create it 'suspended' until resume() is called in a gesture.
     void this.context.resume();
 
-    this.analyser = this.context.createAnalyser();
-    this.analyser.fftSize = 2048;
-    this.analyser.smoothingTimeConstant = 0.5;
+    this.spectrumAnalyser = this.context.createAnalyser();
+    this.spectrumAnalyser.fftSize = SPECTRUM_FFT_SIZE;
+    // Low smoothing: bars should fall fast (FeatureExtractor adds its own time-based release).
+    this.spectrumAnalyser.smoothingTimeConstant = 0.2;
+
+    this.fastAnalyser = this.context.createAnalyser();
+    this.fastAnalyser.fftSize = FAST_FFT_SIZE;
+    this.fastAnalyser.smoothingTimeConstant = 0.5;
 
     this.outputGain = this.context.createGain();
     this.outputGain.gain.value = this._volume;
-    this.analyser.connect(this.outputGain).connect(this.context.destination);
+    this.spectrumAnalyser.connect(this.fastAnalyser).connect(this.outputGain).connect(this.context.destination);
 
     this.testSignal = new TestSignal(this.context);
 
@@ -92,17 +119,40 @@ export class AudioEngine extends EventTarget {
   }
 
   /**
-   * Width of one FFT bin in Hz. An N-sample window can only tell apart
+   * Width of one bin of the SPECTRUM analyser in Hz. An N-sample window can only tell apart
    * frequencies that fit a whole number of cycles into it; the lowest is one
    * cycle per window, sampleRate / N Hz, and every bin is a multiple of it.
    * Bigger fftSize → narrower bins (finer pitch detail) but a longer window
    * (slower reaction). That trade-off is fundamental to the FFT.
    */
   get binHz(): number {
-    return this.context.sampleRate / this.analyser.fftSize;
+    return this.context.sampleRate / this.spectrumAnalyser.fftSize;
   }
 
-  /** Listening volume, 0..1. Applied after the analyser, so it doesn't affect analysis. */
+  /**
+   * The dB window that maps to byte 0..255, shared by both analysers so the
+   * whole app has one definition of "loud". Each analyser throws if min ≥ max,
+   * so set a pair that stays valid at every step (the GUI's ranges never overlap).
+   */
+  get minDecibels(): number {
+    return this.spectrumAnalyser.minDecibels;
+  }
+
+  set minDecibels(db: number) {
+    this.spectrumAnalyser.minDecibels = db;
+    this.fastAnalyser.minDecibels = db;
+  }
+
+  get maxDecibels(): number {
+    return this.spectrumAnalyser.maxDecibels;
+  }
+
+  set maxDecibels(db: number) {
+    this.spectrumAnalyser.maxDecibels = db;
+    this.fastAnalyser.maxDecibels = db;
+  }
+
+  /** Listening volume, 0..1. Applied after the analysers, so it doesn't affect analysis. */
   get volume(): number {
     return this._volume;
   }
@@ -125,7 +175,7 @@ export class AudioEngine extends EventTarget {
   }
 
   /**
-   * Switches the input feeding the analyser. Rejects (and keeps the current
+   * Switches the input feeding the analysers. Rejects (and keeps the current
    * source) if the microphone is unavailable or permission is denied.
    */
   async setSource(kind: SourceKind): Promise<void> {
@@ -201,16 +251,16 @@ export class AudioEngine extends EventTarget {
 
     switch (kind) {
       case 'test':
-        this.testSignal.output.connect(this.analyser);
+        this.testSignal.output.connect(this.spectrumAnalyser);
         this.testSignal.start();
         break;
       case 'file':
-        this.fileSource.connect(this.analyser);
+        this.fileSource.connect(this.spectrumAnalyser);
         break;
       case 'mic':
         if (mic === null) throw new Error('connectSource("mic") needs an open microphone');
         this.mic = mic;
-        mic.node.connect(this.analyser);
+        mic.node.connect(this.spectrumAnalyser);
         break;
     }
   }
@@ -255,7 +305,7 @@ export class AudioEngine extends EventTarget {
     gain.cancelScheduledValues(now);
     if (this._source === 'mic') {
       // Never send the mic to the speakers: speakers → mic → speakers is a
-      // feedback loop that howls. It still reaches the analyser, which is before this node.
+      // feedback loop that howls. It still reaches the analysers, which are before this node.
       gain.setValueAtTime(0, now);
     } else {
       // Glide instead of jumping (a jump clicks; a slider drag would "zipper").

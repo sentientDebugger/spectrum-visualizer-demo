@@ -6,14 +6,18 @@ import {
   averageAmplitude,
   averageRange,
   bandBinRanges,
+  bandSamplers,
   binToFrequency,
   clamp01,
   damp,
   dampAttackRelease,
   dbToAmplitude,
   frequencyToBin,
+  interpolate,
   logBandEdges,
+  maxRange,
   rms,
+  sampleBand,
 } from './dsp';
 
 const SAMPLE_RATES = [44100, 48000];
@@ -280,5 +284,84 @@ describe('BeatDetector', () => {
     expect(det.count).toBe(0);
     expect(det.average).toBe(0);
     expect(det.pulse).toBe(0);
+  });
+});
+
+describe('interpolate / maxRange', () => {
+  const data = new Float32Array([0, 10, 20, 40]);
+  it('returns the entry at an exact index, the average halfway', () => {
+    expect(interpolate(data, 2)).toBe(20);
+    expect(interpolate(data, 1.5)).toBe(15);
+    expect(interpolate(data, 2.5)).toBe(30);
+  });
+  it('clamps the index to the array', () => {
+    expect(interpolate(data, -3)).toBe(0);
+    expect(interpolate(data, 99)).toBe(40);
+    expect(interpolate(new Float32Array(0), 1)).toBe(0);
+  });
+  it('maxRange takes the largest of a half-open range, 0 when empty', () => {
+    expect(maxRange(data, 0, 3)).toBe(20);
+    expect(maxRange(data, 1, 4)).toBe(40);
+    expect(maxRange(data, 2, 2)).toBe(0);
+  });
+});
+
+describe('bandSamplers / sampleBand', () => {
+  const edges = logBandEdges(64);
+  const ramp = (fftSize: number): Float32Array => Float32Array.from({ length: fftSize / 2 }, (_, i) => i);
+
+  it('centre is the geometric mean of the edges in bins, clamped away from DC and Nyquist', () => {
+    const s = bandSamplers(edges, 44100, 8192);
+    const binHz = 44100 / 8192;
+    expect(s.center[10]).toBeCloseTo(Math.sqrt(edges[10] * edges[11]) / binHz, 9);
+    // A band below one bin clamps up to bin 1; one at the top clamps below fftSize / 2.
+    const low = bandSamplers([1, 2], 44100, 2048);
+    expect(low.center[0]).toBe(1);
+    const high = bandSamplers([30000, 40000], 44100, 2048);
+    expect(high.center[0]).toBe(1023);
+  });
+
+  it('a narrow band interpolates at its centre; a wide band uses mean or max', () => {
+    const s = bandSamplers(edges, 44100, 2048);
+    expect(s.narrow[0]).toBe(1);
+    expect(s.narrow[63]).toBe(0);
+    const data = ramp(2048);
+    expect(sampleBand(data, s, 0, 'max')).toBeCloseTo(s.center[0], 9); // ramp: value = index
+    expect(sampleBand(data, s, 0, 'mean')).toBeCloseTo(s.center[0], 9); // narrow ignores the mode
+
+    const i = 63;
+    const lo = s.start[i];
+    const hi = s.end[i];
+    expect(hi - lo).toBeGreaterThan(2);
+    expect(sampleBand(data, s, i, 'max')).toBe(hi - 1);
+    expect(sampleBand(data, s, i, 'mean')).toBeCloseTo((lo + hi - 1) / 2, 9);
+  });
+
+  it('max keeps a lone tone at full height where mean dilutes it', () => {
+    const s = bandSamplers(edges, 44100, 2048);
+    const data = new Uint8Array(1024);
+    const i = 63;
+    data[s.start[i] + 1] = 200;
+    expect(sampleBand(data, s, i, 'max')).toBe(200);
+    expect(sampleBand(data, s, i, 'mean')).toBeLessThan(100);
+  });
+
+  it('adjacent narrow bands on a ramp read strictly increasing values (no shared-bin copies)', () => {
+    for (const fftSize of [2048, 8192]) {
+      const s = bandSamplers(edges, 44100, fftSize);
+      const data = ramp(fftSize);
+      let previous = -Infinity;
+      for (let i = 0; i < 64 && s.narrow[i] === 1; i++) {
+        const v = sampleBand(data, s, i, 'max');
+        expect(v).toBeGreaterThan(previous);
+        previous = v;
+      }
+    }
+  });
+
+  it('64 bands at 2048 / 44.1 kHz have narrow bands, and fewer at 8192', () => {
+    const count = (fftSize: number): number => bandSamplers(edges, 44100, fftSize).narrow.reduce((a, b) => a + b, 0);
+    expect(count(2048)).toBeGreaterThan(0);
+    expect(count(8192)).toBeLessThan(count(2048));
   });
 });

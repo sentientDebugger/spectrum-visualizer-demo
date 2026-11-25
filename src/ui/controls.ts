@@ -71,16 +71,19 @@ export function createControls(
   }
 
   // ── Analyser ──────────────────────────────────────────────────────────────
-  // These bind straight to the AnalyserNode's own properties.
+  // fftSize and smoothing bind straight to the SPECTRUM analyser (bars and HUD
+  // spectrum). The fast analyser behind the meters and beats is fixed at 2048
+  // so they don't change when you experiment here.
   const analyserFolder = gui.addFolder('Analyser');
-  analyserFolder.add(engine.analyser, 'fftSize', FFT_SIZES).name('fftSize');
+  analyserFolder.add(engine.spectrumAnalyser, 'fftSize', FFT_SIZES).name('fftSize');
   // Each frame's spectrum is blended with the previous one:
   // out = s · previous + (1 − s) · current. Higher = smoother but laggier.
-  analyserFolder.add(engine.analyser, 'smoothingTimeConstant', 0, 0.99, 0.01).name('smoothing');
+  analyserFolder.add(engine.spectrumAnalyser, 'smoothingTimeConstant', 0, 0.99, 0.01).name('smoothing');
   // The dB window that getByteFrequencyData maps to 0..255. The ranges don't
   // overlap because the analyser throws if min ≥ max.
-  analyserFolder.add(engine.analyser, 'minDecibels', -130, -50, 1).name('min dB (→ 0)');
-  analyserFolder.add(engine.analyser, 'maxDecibels', -40, 0, 1).name('max dB (→ 255)');
+  // The engine applies them to both analysers: one dB window for the whole app.
+  analyserFolder.add(engine, 'minDecibels', -130, -50, 1).name('min dB (→ 0)');
+  analyserFolder.add(engine, 'maxDecibels', -40, 0, 1).name('max dB (→ 255)');
 
   // ── Analysis ──────────────────────────────────────────────────────────────
   // These bind straight to FeatureExtractor / BeatDetector fields; the next
@@ -91,7 +94,10 @@ export function createControls(
   analysisFolder.add(extractor, 'levelGain', 0.5, 10, 0.1).name('level gain (× RMS)');
   // Smoothing speeds, λ per second: higher = faster. Attack is for rising values, release for falling.
   analysisFolder.add(extractor, 'attack', 1, 60, 1).name('attack λ');
-  analysisFolder.add(extractor, 'release', 0.5, 30, 0.5).name('release λ');
+  analysisFolder.add(extractor, 'release', 0.5, 30, 0.5).name('release λ (meters)');
+  analysisFolder.add(extractor, 'bandRelease', 0.5, 30, 0.5).name('release λ (bands)');
+  // How a band spanning several bins is reduced: max keeps a lone tone at full height, mean dilutes it.
+  analysisFolder.add(extractor, 'bandSampling', ['mean', 'max']).name('band sampling');
   const beat = extractor.beatDetector;
   analysisFolder.add(beat, 'threshold', 1, 3, 0.01).name('beat threshold (× avg)');
   analysisFolder.add(beat, 'floor', 0, 1, 0.01).name('beat floor');

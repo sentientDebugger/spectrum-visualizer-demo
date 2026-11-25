@@ -43,7 +43,7 @@ const PAD_CHORDS_HZ = [
 const SILENT = 0.0001;
 
 export class TestSignal {
-  /** Connect this to wherever the signal should go. The engine wires it to the analyser. */
+  /** Connect this to wherever the signal should go. The engine wires it to the analysers. */
   readonly output: GainNode;
 
   private readonly ctx: BaseAudioContext;

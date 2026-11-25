@@ -68,10 +68,12 @@ export interface BinRanges {
  * The frequency-resolution trade-off: bins are binHz wide (21.5 Hz at
  * fftSize 2048 and 44.1 kHz), but the lowest log bands are only a few Hz wide
  * (30–33 Hz for 64 bands). A band narrower than a bin has no bin of its own,
- * so it borrows its neighbour's and adjacent low bands show identical values
- * (stair-steps on the HUD). A larger fftSize makes bins narrower and fixes
- * this, at the cost of latency: the FFT needs fftSize samples, so 8192 at
- * 44.1 kHz analyses the last 186 ms and smears quick hits over that window.
+ * so this function hands neighbouring narrow bands the SAME bin (the range
+ * is only guaranteed to be non-empty). To tell them apart, bandSamplers()
+ * also reports the band centre as a fractional bin, which sampleBand() can
+ * interpolate. A larger fftSize makes bins narrower and fixes this properly,
+ * at the cost of latency: the FFT needs fftSize samples, so 8192 at 44.1 kHz
+ * analyses the last 186 ms and smears quick hits over that window.
  *
  * Allocates: call it when the layout changes, not every frame.
  */
@@ -90,6 +92,65 @@ export function bandBinRanges(edges: ArrayLike<number>, sampleRate: number, fftS
   return { start, end };
 }
 
+/** How a band that spans several bins is reduced to one number. */
+export type BandSampling = 'mean' | 'max';
+
+/** Per-band sampling plan: bin ranges plus a fractional centre and a narrow flag. */
+export interface BandSamplers extends BinRanges {
+  /** Band centre as a fractional bin index (geometric mean of the edges ÷ binHz), within [1, fftSize/2 − 1]. */
+  readonly center: Float64Array;
+  /** 1 if the band is narrower than two bins, so it is interpolated instead of averaged. */
+  readonly narrow: Uint8Array;
+}
+
+/**
+ * Plans how to read each band out of a spectrum. Wide bands (two or more bins)
+ * reduce their bin range with mean or max. Narrow bands (< 2 bins wide) have
+ * too little data for that, so they linearly interpolate at their centre: two
+ * adjacent narrow bands then read slightly different points on the curve
+ * instead of copying one shared bin. The centre uses the geometric mean of
+ * the edges, the midpoint of a band on a log axis, and never lands on DC.
+ *
+ * Allocates: call it when the layout changes, not every frame.
+ */
+export function bandSamplers(edges: ArrayLike<number>, sampleRate: number, fftSize: number): BandSamplers {
+  const { start, end } = bandBinRanges(edges, sampleRate, fftSize);
+  const count = start.length;
+  const binHz = sampleRate / fftSize;
+  const center = new Float64Array(count);
+  const narrow = new Uint8Array(count);
+  for (let i = 0; i < count; i++) {
+    const lo = edges[i];
+    const hi = edges[i + 1];
+    center[i] = Math.min(fftSize / 2 - 1, Math.max(1, Math.sqrt(lo * hi) / binHz));
+    narrow[i] = hi - lo < 2 * binHz ? 1 : 0;
+  }
+  return { start, end, center, narrow };
+}
+
+/** `data` at a fractional index, blending the two nearest entries (index clamped to the array). */
+export function interpolate(data: ArrayLike<number>, index: number): number {
+  const last = data.length - 1;
+  if (last < 0) return 0;
+  const i = Math.min(last, Math.max(0, index));
+  const i0 = Math.floor(i);
+  const i1 = Math.min(last, i0 + 1);
+  const t = i - i0;
+  return data[i0] * (1 - t) + data[i1] * t;
+}
+
+/**
+ * Reads band `i` out of `data` (a byte or dB spectrum). Narrow bands are
+ * interpolated at their centre. Wide bands use `mode`: 'mean' averages the
+ * bins, 'max' takes the loudest. Max is how classic analyzers draw wide
+ * bands: a single tone reaches its full height instead of being averaged
+ * down with the quiet bins around it. No allocation.
+ */
+export function sampleBand(data: ArrayLike<number>, s: BandSamplers, i: number, mode: BandSampling): number {
+  if (s.narrow[i] === 1) return interpolate(data, s.center[i]);
+  return mode === 'max' ? maxRange(data, s.start[i], s.end[i]) : averageRange(data, s.start[i], s.end[i]);
+}
+
 // ── Reducing arrays to numbers ───────────────────────────────────────────────
 
 /** Mean of data[start … end − 1]; 0 for an empty range. */
@@ -98,6 +159,14 @@ export function averageRange(data: ArrayLike<number>, start: number, end: number
   let sum = 0;
   for (let i = start; i < end; i++) sum += data[i];
   return sum / (end - start);
+}
+
+/** Largest value in data[start … end − 1]; 0 for an empty range. */
+export function maxRange(data: ArrayLike<number>, start: number, end: number): number {
+  if (end <= start) return 0;
+  let max = data[start];
+  for (let i = start + 1; i < end; i++) if (data[i] > max) max = data[i];
+  return max;
 }
 
 /** Decibels → linear amplitude: 0 dB = 1, −6 dB ≈ 0.5, −20 dB = 0.1, −Infinity dB = 0. */
@@ -186,7 +255,7 @@ export const BEAT_DEFAULTS: Readonly<BeatDetectorOptions> = {
   // A kick roughly doubles the bass amplitude for a moment; 1.35 (+2.6 dB)
   // catches that but ignores the smaller wobble of sustained bass notes.
   threshold: 1.35,
-  // FeatureExtractor feeds amplitude relative to the analyser's maxDecibels,
+  // FeatureExtractor feeds amplitude relative to the fast analyser's maxDecibels,
   // so 0.15 is ~16 dB below the top of the HUD's spectrum. The faint leak of
   // hi-hat clicks into the low bins (~−80 dB → ~0.003) is far below it, so
   // near-silence plus hats can't fire beats.

@@ -92,7 +92,7 @@ type HudStatusSource = Pick<AudioEngine, 'source' | 'context'>;
 
 /**
  * A 2D canvas overlay showing what FeatureExtractor sees. It reads only
- * AudioFeatures (plus the source name for the status line), never the analyser.
+ * AudioFeatures (plus the source name for the status line), never the analysers.
  *
  * Top: the raw spectrum on a LINEAR frequency axis, on purpose. FFT bins are
  * evenly spaced in Hz (binHz apart), but we hear pitch logarithmically: every
@@ -122,11 +122,13 @@ export class DebugHud {
   private readonly logBassEdgeX = hzToLogX(BASS_EDGE_HZ);
   private bassEdgeX = PLOT_L;
   private infoText = '';
+  private fastText = '';
   private waveText = '';
   private statusText = '';
   private logText = '';
   private beatText = '';
   private shownFftSize = 0;
+  private shownFastFftSize = 0;
   private shownSampleRate = 0;
   private shownBandCount = 0;
   private shownBeatCount = -1;
@@ -203,13 +205,14 @@ export class DebugHud {
 
     g.fillStyle = COLOR_TEXT;
     g.textAlign = 'left';
-    g.fillText(this.infoText, PAD, 6);
+    g.fillText(this.infoText, PAD, 3);
+    g.fillText(this.fastText, PAD, 13);
     g.fillText(this.logText, LOG_L, LOG_LABEL_Y);
     g.fillText('beat', PAD, BEAT_Y + 1);
     g.fillText(this.beatText, LAMP_X + LAMP_R + 8, BEAT_Y + 1);
     g.fillStyle = COLOR_DIM;
     g.textAlign = 'right';
-    g.fillText(this.statusText, W - PAD, 6);
+    g.fillText(this.statusText, W - PAD, 3);
     g.fillText('linear · raw bins', PLOT_R, SPEC_TOP + 2);
 
     g.fillStyle = COLOR_BASS_TEXT;
@@ -242,7 +245,8 @@ export class DebugHud {
     const freq = this.features.spectrum;
     const bins = freq.length;
 
-    // One x position per pixel column. Usually several bins share a column, so
+    // The spectrum analyser's output (the long window). One x position per
+    // pixel column. Usually several bins share a column, so
     // take their max (averaging would hide narrow peaks like the pad's sines).
     // At small fftSizes there are fewer bins than pixels, and the stair-steps
     // you see are the actual frequency resolution.
@@ -280,8 +284,9 @@ export class DebugHud {
 
   /**
    * One bar per log band, equally wide. Because the bands are log-spaced, equal
-   * widths ARE a log frequency axis. At small fftSizes the leftmost bars move
-   * in identical groups: those bands share FFT bins (see bandBinRanges).
+   * widths ARE a log frequency axis. At small fftSizes the leftmost bands are
+   * narrower than a bin, so they interpolate between bins instead of reading
+   * their own (see bandSamplers); a larger spectrum fftSize separates them.
    */
   private drawBands(): void {
     const g = this.g;
@@ -374,13 +379,17 @@ export class DebugHud {
       this.bassEdgeX = hzToX(BASS_EDGE_HZ, nyquist);
       this.shownFftSize = 0; // force the info text to refresh too
     }
-    if (f.fftSize !== this.shownFftSize) {
+    if (f.fftSize !== this.shownFftSize || f.fastFftSize !== this.shownFastFftSize) {
       this.shownFftSize = f.fftSize;
-      const windowMs = (f.fftSize / f.sampleRate) * 1000;
-      this.infoText = `${f.sampleRate} Hz · fft ${f.fftSize} · ${f.fftSize / 2} bins · bin ${f.binHz.toFixed(2)} Hz`;
-      // The FFT looks at the last fftSize samples, so that's also the stretch of
-      // time the waveform shows (and roughly how far the analysis lags behind).
-      this.waveText = `waveform · last ${windowMs.toFixed(1)} ms (fftSize samples)`;
+      this.shownFastFftSize = f.fastFftSize;
+      // An FFT looks at the last fftSize samples, so that's also roughly how
+      // far the analysis lags behind (and how long it smears a quick hit).
+      const spectrumMs = (f.fftSize / f.sampleRate) * 1000;
+      const fastMs = (f.fastFftSize / f.sampleRate) * 1000;
+      this.infoText = `spectrum fft ${f.fftSize} · ${f.binHz.toFixed(2)} Hz bins · ${spectrumMs.toFixed(0)} ms`;
+      this.fastText = `fast fft ${f.fastFftSize} (meters, beats) · ${fastMs.toFixed(0)} ms · ${f.sampleRate} Hz`;
+      // The waveform is the fast analyser's window.
+      this.waveText = `waveform · last ${fastMs.toFixed(1)} ms (${f.fastFftSize} samples)`;
     }
     if (f.bands.length !== this.shownBandCount) {
       this.shownBandCount = f.bands.length;

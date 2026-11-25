@@ -9,9 +9,9 @@ import type { Object3D } from 'three';
 export interface AudioFeatures {
   // <ArrayBuffer>: the analyser's get*Data methods only accept arrays backed by a
   // plain ArrayBuffer, so these can be filled in place every frame.
-  spectrum: Uint8Array<ArrayBuffer>;   // raw analyser bins, 0–255 (length = fftSize / 2)
-  waveform: Float32Array<ArrayBuffer>; // time-domain samples, -1..1 (length = fftSize)
-  bands: Float32Array;      // N log-spaced bands, 0..1, smoothed
+  spectrum: Uint8Array<ArrayBuffer>;   // spectrum analyser bins, 0–255 (length = fftSize / 2)
+  waveform: Float32Array<ArrayBuffer>; // fast analyser time-domain samples, -1..1 (length = fastFftSize)
+  bands: Float32Array;      // N log-spaced bands from the spectrum analyser, 0..1, smoothed
   bass: number;             // 0..1 smoothed, ~20–250 Hz
   mid: number;              // 0..1 smoothed, ~250–4000 Hz
   treble: number;           // 0..1 smoothed, ~4–16 kHz
@@ -20,10 +20,11 @@ export interface AudioFeatures {
   beatPulse: number;        // 1 on a beat, decays toward 0 (easier to animate than a boolean)
   beatCount: number;        // total beats since start (debugging)
   sampleRate: number;
-  binHz: number;            // width of one FFT bin in Hz = sampleRate / fftSize
-  fftSize: number;          // analyser window length in samples (bins = fftSize / 2)
+  binHz: number;            // width of one spectrum bin in Hz = sampleRate / fftSize
+  fftSize: number;          // spectrum analyser window in samples (bins = fftSize / 2)
+  fastFftSize: number;      // fast analyser window in samples (= waveform.length); drives bass/mid/treble, level, beats
   // Debug view of the beat detector (the HUD's "beat" row):
-  beatEnergy: number;       // its input: raw bass amplitude, linear, 1 = analyser maxDecibels (≥ 0, can exceed 1)
+  beatEnergy: number;       // its input: raw bass amplitude from the fast analyser, linear, 1 = maxDecibels (≥ 0, can exceed 1)
   beatTrigger: number;      // beatEnergy must cross this for a beat: max(floor, running average × threshold)
 }
 
