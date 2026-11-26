@@ -11,7 +11,7 @@ import { PulsingOrb } from './visuals/PulsingOrb';
 import { SpectrumRing } from './visuals/SpectrumRing';
 import { Stage } from './visuals/Stage';
 
-/** Dev-only handle for inspecting live state from the browser console (plan §5). */
+/** Dev-only handle for inspecting live state from the browser console (`window.__viz`). */
 interface VizDevHook {
   engine: AudioEngine;
   extractor: FeatureExtractor;

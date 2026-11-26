@@ -137,8 +137,9 @@ export class PulsingOrb implements Visual {
     this.object.visible = this.visible;
     if (!this.visible) return;
 
-    // The whole per-frame cost on the CPU: copy six numbers. The features are
-    // already smoothed (attack/release in FeatureExtractor), so they go in raw.
+    // The whole per-frame cost on the CPU: copy six numbers, then hue-shift two
+    // colours (below). The features are already smoothed (attack/release in
+    // FeatureExtractor), so they go in raw.
     const u = this.uniforms;
     u.uTime.value = elapsed;
     u.uBass.value = features.bass;

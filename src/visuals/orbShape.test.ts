@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ORB_CENTER_Y, ORB_SHAPE, orbMaxRadius, orbMinRadius } from './orbShape';
 
-// Framing limits from the plan: the ring has radius 3 with bars up to 2 tall,
+// Framing limits: the ring has radius 3 with bars up to 2 tall,
 // so the orb must stay inside radius 2.5, under y ≈ 3, and above the floor.
 const MAX_HORIZONTAL_RADIUS = 2.5;
 const CEILING_Y = 3;

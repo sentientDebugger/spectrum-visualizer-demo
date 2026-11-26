@@ -1,4 +1,5 @@
-// Pure "feel" math for Phase 5, kept free of Three.js so it can be unit tested.
+// Pure "feel" math (bloom strength, beat zoom, hue wrapping), kept free of
+// Three.js so it can be unit tested.
 
 /** Bloom strength: a resting glow, plus more when loud, plus a flash on each beat. */
 export function bloomStrength(

@@ -52,8 +52,9 @@ void main() {
   //    smoothly instead of clipping to flat white.
   //  - colorspace: converts linear -> sRGB, the encoding the screen expects.
   //    Skip it and every color comes out too dark and murky.
-  // (When rendering into an off-screen target, as Phase 5's bloom will, Three.js
-  // turns both into no-ops and the final OutputPass does this job instead.)
+  // (While bloom is on, the scene renders into an off-screen target. Three.js
+  // then turns both into no-ops, and PostFx's final OutputPass does this job
+  // once for the whole image instead.)
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }

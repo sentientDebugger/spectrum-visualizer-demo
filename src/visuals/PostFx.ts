@@ -50,8 +50,8 @@ export class PostFx {
     this.composer.addPass(new RenderPass(scene, camera));
     // Resolution is a placeholder; resize() sets the real one. radius: how far
     // the glow spreads. threshold: only pixels whose luminance is above it glow.
-    // 1.0 is "white" in linear HDR, so only things brighter than white (the
-    // orb's rim, sunlit tops of loud bars) bloom. Lower thresholds also catch
+    // 1.0 is "white" in linear HDR, so only things brighter than white bloom
+    // (in this scene, mainly the orb's rim). Lower thresholds also catch
     // plain bright colours: a yellow or green orb surface (luminance ~0.9)
     // would glow all over and wash out its detail.
     this.bloom = new UnrealBloomPass(new Vector2(1, 1), 1, 0.6, 1.0);

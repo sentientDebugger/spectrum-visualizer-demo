@@ -33,7 +33,7 @@ export const ORB_SHAPE: Readonly<OrbShape> = {
 /**
  * Height of the orb's centre. With the defaults the surface spans
  * 1.5 ± 1.45 in the worst case, i.e. y 0.05 .. 2.95: clear of the floor and
- * under the plan's y ≈ 3 ceiling.
+ * under y ≈ 3, so the default camera still sees the ring behind it.
  */
 export const ORB_CENTER_Y = 1.5;
 
