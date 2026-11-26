@@ -8,11 +8,9 @@ You should be comfortable with TypeScript. You do not need to know audio DSP (di
 
 ## Run it
 
-Needs Node 24 (Vite 8 does not run on older versions). The repo's root `.nvmrc` pins it.
+Needs Node 22.12 or newer; the current LTS release is recommended (Vite 8 and Vitest don't support older versions). Check with `node -v`.
 
 ```bash
-cd demo
-nvm use          # reads ../.nvmrc, selects Node 24
 npm install
 npm run dev      # Vite dev server, prints a localhost URL
 ```
@@ -210,7 +208,7 @@ Real surprises from building this:
 `npm test` runs Vitest on the pure functions only: [dsp.test.ts](src/audio/dsp.test.ts), [ringLayout.test.ts](src/visuals/ringLayout.test.ts), [orbShape.test.ts](src/visuals/orbShape.test.ts), [polish.test.ts](src/visuals/polish.test.ts). The rest needs a browser (Web Audio, WebGL), so that logic is deliberately split into Three.js-free and Web Audio-free modules.
 
 ```text
-demo/
+spectrum-visualizer-demo/
 ├── index.html
 ├── package.json
 └── src/
