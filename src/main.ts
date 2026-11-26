@@ -5,6 +5,7 @@ import type { AudioFeatures } from './types';
 import { createControls } from './ui/controls';
 import { DebugHud } from './ui/DebugHud';
 import { showStartOverlay } from './ui/StartOverlay';
+import { PulsingOrb } from './visuals/PulsingOrb';
 import { SpectrumRing } from './visuals/SpectrumRing';
 import { Stage } from './visuals/Stage';
 
@@ -39,7 +40,10 @@ async function main(): Promise<void> {
   const stage = new Stage();
   const ring = new SpectrumRing();
   stage.add(ring);
-  createControls(engine, extractor, hud, stage, ring);
+  // The orb floats inside the ring; its shape and color come from its own shaders.
+  const orb = new PulsingOrb();
+  stage.add(orb);
+  createControls(engine, extractor, hud, stage, ring, orb);
 
   if (import.meta.env.DEV) {
     window.__viz = { engine, extractor, features: extractor.features, stage };

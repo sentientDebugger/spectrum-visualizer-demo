@@ -1,0 +1,74 @@
+// VERTEX SHADER: runs once per vertex, in parallel on the GPU (the orb has
+// ~144k vertices, so ~144k copies of main() every frame). Its one required job
+// is to write gl_Position: where this vertex lands on screen. Here it also
+// moves the vertex first, which is how the sphere turns into a living blob
+// without the CPU touching a single vertex.
+//
+// PulsingOrb.ts prepends noise.glsl to this file, so snoise() is defined.
+// Three.js's ShaderMaterial also prepends the built-ins we use below:
+// `position` and `normal` (per-vertex attributes from the geometry) and
+// `modelViewMatrix`, `projectionMatrix`, `normalMatrix` (uniforms it sets).
+
+// UNIFORMS: values set from TypeScript (PulsingOrb.update) once per frame.
+// "Uniform" because every vertex in this draw call sees the same value. They
+// are the bridge from the audio features on the CPU to the GPU.
+uniform float uTime;         // seconds since start: drives the drift
+uniform float uBass;         // 0..1
+uniform float uTreble;       // 0..1
+uniform float uBeat;         // beatPulse: 1 on a beat, decays toward 0
+uniform float uNoiseScale;   // how many bumps fit across the orb (higher = smaller, busier bumps)
+uniform float uAmount;       // extra bump depth at full bass (GUI "amount")
+uniform float uRestAmount;   // bump depth in silence, so it always ripples
+uniform float uKickAmount;   // outward push at beatPulse = 1
+uniform float uTrebleAmount; // depth of the fine "fizz" layer at full treble
+
+// VARYINGS: per-vertex outputs the fragment shader reads. The GPU blends them
+// across each triangle, so every pixel gets a smooth in-between value.
+varying float vDisplacement; // how far this point was pushed out (+) or in (-)
+varying vec3 vViewNormal;    // surface normal in view space (camera at origin)
+varying vec3 vViewDir;       // from the surface toward the camera, view space
+
+void main() {
+  // Drift: sliding the sample point through the noise field over time makes
+  // the bumps flow across the surface. The fine layer drifts faster and in
+  // another direction, so the two never move in lockstep.
+  vec3 drift = vec3(0.0, uTime * 0.25, uTime * 0.12);
+  vec3 fineDrift = vec3(uTime * 0.9, 0.0, -uTime * 0.6);
+
+  // Big, slow bumps. Bass deepens them on top of a small resting depth.
+  float big = snoise(position * uNoiseScale + drift);
+  // Small, fast bumps (4x the frequency) that only appear with treble.
+  float fine = snoise(position * uNoiseScale * 4.0 + fineDrift);
+
+  float displacement = big * (uRestAmount + uBass * uAmount)
+                     + uBeat * uKickAmount // kick: the whole orb swells at once
+                     + fine * uTreble * uTrebleAmount;
+
+  // Why along the normal: on a sphere the normal points straight out from the
+  // centre, so a positive displacement raises a bump and a negative one digs
+  // a dent. Moving vertices in any other direction would slide the surface
+  // sideways and bunch triangles up instead of changing the shape.
+  //
+  // The icosahedron stores each shared corner once per triangle that uses it.
+  // The displacement depends only on `position`, so all copies of a corner
+  // move together and the surface never tears.
+  vec3 displaced = position + normal * displacement;
+
+  // Known simplification: `normal` is still the ORIGINAL sphere's normal. After
+  // displacement the true surface tilts on every bump, but we don't recompute
+  // normals (that needs the noise's slope at each vertex). This orb is unlit,
+  // so only the fresnel rim uses the normal, and the sphere normal gives a
+  // clean rim. Real lighting on the bumps would need it fixed.
+
+  // Object space -> view space (relative to the camera) -> clip space (screen).
+  vec4 viewPosition = modelViewMatrix * vec4(displaced, 1.0);
+  gl_Position = projectionMatrix * viewPosition;
+
+  vDisplacement = displacement;
+  // normalMatrix rotates normals into view space the same way modelViewMatrix
+  // rotates positions (it is built so non-uniform scaling can't skew them).
+  vViewNormal = normalize(normalMatrix * normal);
+  // In view space the camera sits at (0, 0, 0), so the direction from this
+  // point to the camera is just minus its position.
+  vViewDir = -viewPosition.xyz;
+}

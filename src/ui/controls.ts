@@ -4,6 +4,7 @@ import type { AudioEngine, SourceKind } from '../audio/AudioEngine';
 import type { FeatureExtractor } from '../audio/FeatureExtractor';
 import { VOICE_NAMES } from '../audio/testSignal';
 import type { VoiceName } from '../audio/testSignal';
+import type { PulsingOrb } from '../visuals/PulsingOrb';
 import type { SpectrumRing } from '../visuals/SpectrumRing';
 import type { Stage } from '../visuals/Stage';
 import type { DebugHud } from './DebugHud';
@@ -29,6 +30,7 @@ export function createControls(
   hud: DebugHud,
   stage: Stage,
   ring: SpectrumRing,
+  orb: PulsingOrb,
 ): GUI {
   const fileInput = createFileInput(engine);
   enableFileDrop(engine);
@@ -108,6 +110,17 @@ export function createControls(
   ringFolder.add(ring, 'radius', 1, 6, 0.05);
   ringFolder.add(ring, 'maxHeight', 0.5, 8, 0.1).name('max height');
   ringFolder.add(ring, 'visible');
+
+  // ── Orb ───────────────────────────────────────────────────────────────────
+  // amount and noiseScale are accessors that write the shader uniforms
+  // directly. The colors are sRGB hex strings on purpose: the orb's setters
+  // turn them into linear THREE.Colors (see PulsingOrb).
+  const orbFolder = gui.addFolder('Orb');
+  orbFolder.add(orb, 'amount', 0, 0.6, 0.01).name('amount (bass)');
+  orbFolder.add(orb, 'noiseScale', 0.3, 4, 0.05).name('noise scale');
+  orbFolder.addColor(orb, 'colorA').name('color A (dents)');
+  orbFolder.addColor(orb, 'colorB').name('color B (bumps)');
+  orbFolder.add(orb, 'visible');
 
   // ── Stage ─────────────────────────────────────────────────────────────────
   const stageFolder = gui.addFolder('Stage');
