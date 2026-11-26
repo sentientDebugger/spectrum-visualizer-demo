@@ -13,11 +13,14 @@ import {
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import Stats from 'three/addons/libs/stats.module.js';
-import type { Visual } from '../types';
+import type { AudioFeatures, Visual } from '../types';
+import { PostFx } from './PostFx';
+import { kickedFov } from './polish';
 
 const BACKGROUND = '#05060a';
 /** Longest frame step we simulate; stops a background tab from causing a jump. */
 const MAX_DT = 0.1;
+const BASE_FOV = 60;
 
 /**
  * The three things every Three.js app needs:
@@ -32,6 +35,11 @@ export class Stage {
   readonly controls: OrbitControls;
   /** Visuals added with add(); main.ts updates them once per frame. */
   readonly visuals: Visual[] = [];
+  readonly post: PostFx;
+  /** Degrees the fov narrows on a beat (0 = off). See update(). */
+  fovKick = 3;
+  /** Latest frame step, handed to the composer. */
+  private dt = 0;
 
   private readonly timer = new Timer();
   private readonly stats = new Stats();
@@ -56,7 +64,7 @@ export class Stage {
     // Perspective camera: fov is the vertical field of view in degrees (wider =
     // more distortion), aspect is width / height, and near/far clip anything
     // closer or farther than those distances.
-    this.camera = new PerspectiveCamera(60, 1, 0.1, 100);
+    this.camera = new PerspectiveCamera(BASE_FOV, 1, 0.1, 100);
     // Up high and looking down, so the loud front bars don't hide the back of the ring.
     this.camera.position.set(0, 5, 8);
 
@@ -90,6 +98,8 @@ export class Stage {
     this.stats.dom.style.display = 'none';
     parent.append(this.stats.dom);
 
+    this.post = new PostFx(this.renderer, this.scene, this.camera);
+
     this.timer.connect(document); // pauses time while the tab is hidden
     window.addEventListener('resize', this.onResize);
     this.onResize();
@@ -108,6 +118,23 @@ export class Stage {
   }
 
   /**
+   * Per-frame feel driven by the audio: bloom strength and the beat fov kick.
+   *
+   * The kick changes the camera's FOV (zoom) instead of its position:
+   * OrbitControls owns the position and rewrites it every frame from the
+   * user's drag, so a position nudge would fight it. Fov is a separate dial
+   * (a narrower angle magnifies the scene, a quick punch-in) that controls never touch.
+   */
+  update(features: Readonly<AudioFeatures>): void {
+    this.post.update(features);
+    const fov = kickedFov(BASE_FOV, this.fovKick, features.beatPulse);
+    if (fov !== this.camera.fov) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix(); // the projection matrix bakes in fov
+    }
+  }
+
+  /**
    * Starts the render loop. setAnimationLoop calls us once per display refresh
    * (like requestAnimationFrame, but also works for WebXR).
    * `onFrame` runs first (audio analysis, visuals), then the scene is
@@ -120,6 +147,7 @@ export class Stage {
     this.renderer.setAnimationLoop((timestamp: number) => {
       this.timer.update(timestamp);
       const dt = Math.min(MAX_DT, this.timer.getDelta());
+      this.dt = dt;
       onFrame(dt, this.timer.getElapsed());
       this.controls.update();
       this.render();
@@ -128,9 +156,9 @@ export class Stage {
     });
   }
 
-  /** The only place the scene is drawn. Phase 5 swaps this for a post-processing composer. */
+  /** The only place the scene is drawn: through the post-processing composer (or straight to the canvas if bloom is off). */
   private render(): void {
-    this.renderer.render(this.scene, this.camera);
+    this.post.render(this.scene, this.camera, this.dt);
   }
 
   dispose(): void {
@@ -141,6 +169,7 @@ export class Stage {
       visual.dispose();
     }
     this.visuals.length = 0;
+    this.post.dispose();
     this.controls.dispose();
     this.timer.dispose();
     this.grid.geometry.dispose();
@@ -158,5 +187,6 @@ export class Stage {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    this.post.resize(w, h, this.renderer.getPixelRatio());
   };
 }

@@ -1,5 +1,7 @@
-import { Color, IcosahedronGeometry, Mesh, ShaderMaterial } from 'three';
+import { Color, IcosahedronGeometry, Mesh, ShaderMaterial, SRGBColorSpace } from 'three';
 import type { AudioFeatures, Visual } from '../types';
+import type { Palette } from './Palette';
+import { wrapHue } from './polish';
 import { ORB_CENTER_Y, ORB_SHAPE } from './orbShape';
 // `?raw` is a Vite feature: it imports the file's text as a string. The GLSL
 // is compiled by the GPU driver at runtime, not by TypeScript or Vite, so a
@@ -62,7 +64,15 @@ export class PulsingOrb implements Visual {
   private colorAHex = DEFAULT_COLOR_A;
   private colorBHex = DEFAULT_COLOR_B;
 
-  constructor() {
+  // The colours as picked, kept apart from the uniforms: the uniforms hold the
+  // hue-shifted copies the shader sees, so they can't also be the originals.
+  private readonly baseA = new Color(DEFAULT_COLOR_A);
+  private readonly baseB = new Color(DEFAULT_COLOR_B);
+  private readonly hsl = { h: 0, s: 0, l: 0 }; // reused by getHSL, never reallocated
+  private readonly palette: Palette;
+
+  constructor(palette: Palette) {
+    this.palette = palette;
     const geometry = new IcosahedronGeometry(ORB_SHAPE.radius, DETAIL);
     const material = new ShaderMaterial({
       uniforms: this.uniforms,
@@ -111,7 +121,7 @@ export class PulsingOrb implements Visual {
   }
   set colorA(hex: string) {
     this.colorAHex = hex;
-    this.uniforms.uColorA.value.set(hex);
+    this.baseA.set(hex);
   }
 
   /** Color of the bumps (sRGB hex). */
@@ -120,7 +130,7 @@ export class PulsingOrb implements Visual {
   }
   set colorB(hex: string) {
     this.colorBHex = hex;
-    this.uniforms.uColorB.value.set(hex);
+    this.baseB.set(hex);
   }
 
   update(features: Readonly<AudioFeatures>, _dt: number, elapsed: number): void {
@@ -136,6 +146,14 @@ export class PulsingOrb implements Visual {
     u.uTreble.value = features.treble;
     u.uLevel.value = features.level;
     u.uBeat.value = features.beatPulse;
+
+    // Palette drift: read each base colour as HSL (in sRGB, as picked), rotate
+    // the hue, write it into the uniform. Same SRGBColorSpace rule as the ring.
+    const hsl = this.hsl;
+    this.baseA.getHSL(hsl, SRGBColorSpace);
+    u.uColorA.value.setHSL(wrapHue(hsl.h + this.palette.shift), hsl.s, hsl.l, SRGBColorSpace);
+    this.baseB.getHSL(hsl, SRGBColorSpace);
+    u.uColorB.value.setHSL(wrapHue(hsl.h + this.palette.shift), hsl.s, hsl.l, SRGBColorSpace);
   }
 
   dispose(): void {

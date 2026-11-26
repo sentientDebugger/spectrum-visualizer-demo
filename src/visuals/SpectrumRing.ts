@@ -8,6 +8,8 @@ import {
   SRGBColorSpace,
 } from 'three';
 import type { AudioFeatures, Visual } from '../types';
+import type { Palette } from './Palette';
+import { wrapHue } from './polish';
 import { ringAngle, ringFacingY, ringSpacing } from './ringLayout';
 
 // Hue sweep (0..1 on the HSL wheel): 0.02 is orange-red for the bass, 0.62 is
@@ -35,6 +37,11 @@ export class SpectrumRing implements Visual {
   visible = true;
 
   private mesh: InstancedMesh | null = null;
+  private readonly palette: Palette;
+
+  constructor(palette: Palette) {
+    this.palette = palette;
+  }
 
   // Reused every frame so the per-frame path allocates nothing.
   private readonly dummy = new Object3D();
@@ -74,7 +81,8 @@ export class SpectrumRing implements Visual {
       // Without it, Three.js reads the numbers as LINEAR light (its internal
       // working space), and the conversion to sRGB for display brightens them
       // into washed-out pastels.
-      const hue = HUE_BASS + (HUE_TREBLE - HUE_BASS) * (i / Math.max(1, n - 1));
+      // The shared palette shifts the whole sweep; wrapHue keeps it on the wheel.
+      const hue = wrapHue(this.palette.shift + HUE_BASS + (HUE_TREBLE - HUE_BASS) * (i / Math.max(1, n - 1)));
       this.color.setHSL(hue, 0.85, 0.25 + 0.4 * value, SRGBColorSpace);
       mesh.setColorAt(i, this.color);
     }

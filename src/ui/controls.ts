@@ -4,6 +4,8 @@ import type { AudioEngine, SourceKind } from '../audio/AudioEngine';
 import type { FeatureExtractor } from '../audio/FeatureExtractor';
 import { VOICE_NAMES } from '../audio/testSignal';
 import type { VoiceName } from '../audio/testSignal';
+import type { Palette } from '../visuals/Palette';
+import type { ParticleField } from '../visuals/ParticleField';
 import type { PulsingOrb } from '../visuals/PulsingOrb';
 import type { SpectrumRing } from '../visuals/SpectrumRing';
 import type { Stage } from '../visuals/Stage';
@@ -31,6 +33,8 @@ export function createControls(
   stage: Stage,
   ring: SpectrumRing,
   orb: PulsingOrb,
+  particles: ParticleField,
+  palette: Palette,
 ): GUI {
   const fileInput = createFileInput(engine);
   enableFileDrop(engine);
@@ -126,6 +130,23 @@ export function createControls(
   const stageFolder = gui.addFolder('Stage');
   stageFolder.add(stage.controls, 'autoRotate').name('auto-rotate');
   stageFolder.add(stage, 'statsVisible').name('stats (fps)');
+  // Degrees the field of view narrows on each beat (a quick zoom-in); 0 = off.
+  stageFolder.add(stage, 'fovKick', 0, 10, 0.1).name('beat zoom (° fov)');
+  stageFolder.add(palette, 'enabled').name('palette drift');
+  stageFolder.add(palette, 'speed', 0, 0.2, 0.005).name('drift speed (laps/s)');
+  stageFolder.add(particles, 'visible').name('particles');
+
+  // ── Post-processing ───────────────────────────────────────────────────────
+  // strength = base + level × k + beatPulse × k2. Threshold is in linear HDR
+  // units: only pixels brighter than it glow.
+  const postFolder = gui.addFolder('Post-processing');
+  const post = stage.post;
+  postFolder.add(post, 'enabled').name('bloom on');
+  postFolder.add(post, 'base', 0, 2, 0.01).name('strength base');
+  postFolder.add(post, 'levelGain', 0, 2, 0.01).name('k (× level)');
+  postFolder.add(post, 'beatGain', 0, 2, 0.01).name('k2 (× beat)');
+  postFolder.add(post, 'threshold', 0, 2, 0.01);
+  postFolder.add(post, 'radius', 0, 1, 0.01);
 
   // ── HUD ───────────────────────────────────────────────────────────────────
   // listen() re-reads the value every frame, so the checkbox follows the H key too.

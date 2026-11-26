@@ -5,6 +5,8 @@ import type { AudioFeatures } from './types';
 import { createControls } from './ui/controls';
 import { DebugHud } from './ui/DebugHud';
 import { showStartOverlay } from './ui/StartOverlay';
+import { ParticleField } from './visuals/ParticleField';
+import { Palette } from './visuals/Palette';
 import { PulsingOrb } from './visuals/PulsingOrb';
 import { SpectrumRing } from './visuals/SpectrumRing';
 import { Stage } from './visuals/Stage';
@@ -38,12 +40,16 @@ async function main(): Promise<void> {
   // The Stage owns the renderer, camera and render loop. The canvas sits behind
   // the HUD and the GUI (see style.css).
   const stage = new Stage();
-  const ring = new SpectrumRing();
+  // One shared hue offset that drifts over time; ring, orb and particles add it to their colours.
+  const palette = new Palette();
+  const ring = new SpectrumRing(palette);
   stage.add(ring);
   // The orb floats inside the ring; its shape and color come from its own shaders.
-  const orb = new PulsingOrb();
+  const orb = new PulsingOrb(palette);
   stage.add(orb);
-  createControls(engine, extractor, hud, stage, ring, orb);
+  const particles = new ParticleField(palette);
+  stage.add(particles);
+  createControls(engine, extractor, hud, stage, ring, orb, particles, palette);
 
   if (import.meta.env.DEV) {
     window.__viz = { engine, extractor, features: extractor.features, stage };
@@ -56,6 +62,8 @@ async function main(): Promise<void> {
   stage.start(
     (dt, elapsed) => {
       extractor.update(dt);
+      palette.update(dt);
+      stage.update(extractor.features);
       for (let i = 0; i < stage.visuals.length; i++) {
         stage.visuals[i]?.update(extractor.features, dt, elapsed);
       }

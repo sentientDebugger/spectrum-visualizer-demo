@@ -34,6 +34,13 @@ void main() {
   float fresnel = pow(1.0 - facing, 3.0);
   float rimStrength = 0.3 + 1.2 * uMid + 0.8 * uLevel;
   vec3 rimColor = mix(uColorB, vec3(1.0), 0.4); // a paler tint of the peak color
+  // Equal HSL "lightness" is not equal brightness: the eye weighs green about
+  // 10x more than blue (the luminance weights below), so a yellow rim is ~1.6x
+  // brighter than the default pink one. Rescale the rim to a fixed luminance so
+  // palette drift changes its hue but not how brightly it glows (bloom
+  // thresholds on luminance, see PostFx).
+  float rimLuminance = dot(rimColor, vec3(0.2126, 0.7152, 0.0722));
+  rimColor *= 0.9 / max(rimLuminance, 0.05);
   color += rimColor * fresnel * rimStrength;
 
   gl_FragColor = vec4(color, 1.0);
