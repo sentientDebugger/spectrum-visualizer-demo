@@ -217,6 +217,7 @@ spectrum-visualizer-demo/
 ├── index.html
 ├── package.json
 ├── vite.config.ts            relative asset paths
+├── public/                   copied as-is into the build (third-party notices)
 └── src/
     ├── main.ts               wiring and frame loop
     ├── types.ts              AudioFeatures and Visual
@@ -229,3 +230,5 @@ spectrum-visualizer-demo/
 ## License
 
 [MIT](LICENSE). The simplex noise in [noise.glsl](src/visuals/shaders/noise.glsl) is from webgl-noise (Ashima Arts / Stefan Gustavson), also MIT; its notice is kept in the file.
+
+The built site bundles three.js and lil-gui (both MIT). Minifying strips their copyright notices, so [public/third-party-licenses.txt](public/third-party-licenses.txt) carries them and is published with the site. Update it if you add a dependency that ends up in the bundle.
