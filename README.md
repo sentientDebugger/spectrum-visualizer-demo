@@ -6,7 +6,7 @@ A small browser app that listens to audio and turns it into 3D visuals: a ring o
 
 You should be comfortable with TypeScript. You do not need to know audio DSP (digital signal processing) or 3D graphics; terms are explained the first time they appear. This was built in a set of phases as a small project to help learn about audio DSP and 3D graphics.
 
-**Contents:** [Run it](#run-it) · [What you see](#what-you-see) · [Architecture](#architecture) · [Concept to file map](#concept-to-file-map) · [Experiments](#experiments-to-try) · [Lessons learned](#lessons-learned) · [Tests and layout](#tests-and-layout)
+**Contents:** [Run it](#run-it) · [What you see](#what-you-see) · [Architecture](#architecture) · [Concept to file map](#concept-to-file-map) · [Experiments](#experiments-to-try) · [Lessons learned](#lessons-learned) · [Tests and layout](#tests-and-layout) · [License](#license)
 
 ## Run it
 
@@ -225,3 +225,7 @@ spectrum-visualizer-demo/
     └── visuals/              Stage, PostFx, SpectrumRing, PulsingOrb, ParticleField,
                               Palette, math helpers, shaders/
 ```
+
+## License
+
+[MIT](LICENSE). The simplex noise in [noise.glsl](src/visuals/shaders/noise.glsl) is from webgl-noise (Ashima Arts / Stefan Gustavson), also MIT; its notice is kept in the file.
