@@ -1,5 +1,7 @@
 # Spectrum Visualizer Demo
 
+**Live demo:** <https://sentientdebugger.github.io/spectrum-visualizer-demo/> (click to start; the built-in test signal plays, or load your own audio file, which stays in your browser)
+
 A small browser app that listens to audio and turns it into 3D visuals: a ring of bars (one per frequency band), a pulsing orb, a particle cloud, bloom glow, and a camera that kicks on every beat. It is written to be read. Every audio and 3D concept used here has a home in one file, and this README is the map.
 
 You should be comfortable with TypeScript. You do not need to know audio DSP (digital signal processing) or 3D graphics; terms are explained the first time they appear. This was built in a set of phases as a small project to help learn about audio DSP and 3D graphics.
@@ -24,6 +26,8 @@ Other scripts:
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run build` | Typecheck, then a production build into `dist/` |
 | `npm run preview` | Serve the production build |
+
+Every push to `main` runs [deploy-pages.yml](.github/workflows/deploy-pages.yml) on GitHub Actions: it installs, tests, builds and publishes `dist/` to GitHub Pages. [vite.config.ts](vite.config.ts) makes the built asset paths relative, because Pages serves the site from a subfolder.
 
 Open the URL and click **Click to start**. The overlay exists because browsers refuse to play audio until the user interacts with the page (the *autoplay policy*). The `AudioContext` is only created inside that click ([StartOverlay.ts](src/ui/StartOverlay.ts), [main.ts](src/main.ts)).
 
@@ -209,8 +213,10 @@ Real surprises from building this:
 
 ```text
 spectrum-visualizer-demo/
+├── .github/workflows/        deploy-pages.yml (GitHub Pages)
 ├── index.html
 ├── package.json
+├── vite.config.ts            relative asset paths
 └── src/
     ├── main.ts               wiring and frame loop
     ├── types.ts              AudioFeatures and Visual
