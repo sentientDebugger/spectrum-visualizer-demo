@@ -2,7 +2,7 @@
 
 A small browser app that listens to audio and turns it into 3D visuals: a ring of bars (one per frequency band), a pulsing orb, a particle cloud, bloom glow, and a camera that kicks on every beat. It is written to be read. Every audio and 3D concept used here has a home in one file, and this README is the map.
 
-You should be comfortable with TypeScript. You do not need to know audio DSP (digital signal processing) or 3D graphics; terms are explained the first time they appear.
+You should be comfortable with TypeScript. You do not need to know audio DSP (digital signal processing) or 3D graphics; terms are explained the first time they appear. This was built in a set of phases as a small project to help learn about audio DSP and 3D graphics.
 
 **Contents:** [Run it](#run-it) · [What you see](#what-you-see) · [Architecture](#architecture) · [Concept to file map](#concept-to-file-map) · [Experiments](#experiments-to-try) · [Lessons learned](#lessons-learned) · [Tests and layout](#tests-and-layout)
 
