@@ -22,3 +22,12 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Claude Code: keep personal/local files out (settings.local.json, launch.json),
+# but share what the whole project uses
+/.claude/*
+!/.claude/agents
+!/.claude/commands
+!/.claude/skills
+!/.claude/workflows
+!/.claude/settings.json
