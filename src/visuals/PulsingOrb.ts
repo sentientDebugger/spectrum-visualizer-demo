@@ -20,6 +20,13 @@ const DETAIL = 48;
 const DEFAULT_NOISE_SCALE = 1.6;
 const DEFAULT_COLOR_A = '#24125e'; // deep indigo, in the dents
 const DEFAULT_COLOR_B = '#ff4fb0'; // hot pink, on the bumps
+/**
+ * Size of the shader's band array. GLSL arrays have a fixed length, so this is
+ * the most bands the orb can read: the GUI's band-count maximum. Each float
+ * may take a whole vec4 uniform slot on some GPUs; 128 stays well inside
+ * WebGL2's guaranteed 256 vertex uniform vectors.
+ */
+export const ORB_MAX_BANDS = 128;
 
 /**
  * A sphere whose surface is pushed in and out by noise, entirely on the GPU.
@@ -54,6 +61,10 @@ export class PulsingOrb implements Visual {
     uRestAmount: { value: ORB_SHAPE.restAmount },
     uKickAmount: { value: ORB_SHAPE.kickAmount },
     uTrebleAmount: { value: ORB_SHAPE.trebleAmount },
+    // A Float32Array sized once: update() copies the bands into it in place.
+    uBands: { value: new Float32Array(ORB_MAX_BANDS) },
+    uBandCount: { value: 1 }, // 1, not 0, so the shader never indexes below 0
+    uSpectrumAmount: { value: ORB_SHAPE.spectrumAmount },
     // THREE.Color stores LINEAR values. Built from a hex string, it treats the
     // hex as sRGB (how colors are written on the web) and converts it.
     uColorA: { value: new Color(DEFAULT_COLOR_A) },
@@ -76,6 +87,9 @@ export class PulsingOrb implements Visual {
     const geometry = new IcosahedronGeometry(ORB_SHAPE.radius, DETAIL);
     const material = new ShaderMaterial({
       uniforms: this.uniforms,
+      // Each define becomes a `#define` line in front of both shaders, so the
+      // GLSL array length and ORB_MAX_BANDS can't drift apart.
+      defines: { MAX_BANDS: ORB_MAX_BANDS },
       // GLSL has no imports, so shared code is pasted in front as text.
       vertexShader: `${noiseGlsl}\n${vertexGlsl}`,
       fragmentShader: fragmentGlsl,
@@ -99,6 +113,14 @@ export class PulsingOrb implements Visual {
   }
   set amount(value: number) {
     this.uniforms.uAmount.value = value;
+  }
+
+  /** Outward push of a vertex whose own band is at full level (the spectrum texture). */
+  get spectrumAmount(): number {
+    return this.uniforms.uSpectrumAmount.value;
+  }
+  set spectrumAmount(value: number) {
+    this.uniforms.uSpectrumAmount.value = value;
   }
 
   /** Noise frequency: higher = more, smaller bumps across the orb. */
@@ -137,9 +159,9 @@ export class PulsingOrb implements Visual {
     this.object.visible = this.visible;
     if (!this.visible) return;
 
-    // The whole per-frame cost on the CPU: copy six numbers, then hue-shift two
-    // colours (below). The features are already smoothed (attack/release in
-    // FeatureExtractor), so they go in raw.
+    // The whole per-frame cost on the CPU: copy six numbers and the bands, then
+    // hue-shift two colours (below). The features are already smoothed
+    // (attack/release in FeatureExtractor), so they go in raw.
     const u = this.uniforms;
     u.uTime.value = elapsed;
     u.uBass.value = features.bass;
@@ -147,6 +169,14 @@ export class PulsingOrb implements Visual {
     u.uTreble.value = features.treble;
     u.uLevel.value = features.level;
     u.uBeat.value = features.beatPulse;
+    // The bands, copied into the uniform's fixed-size array (no allocation).
+    // Bands past ORB_MAX_BANDS are dropped; the GUI never asks for more.
+    // (A loop rather than set(subarray()), which would create a view object per frame.)
+    const bands = features.bands;
+    const count = Math.min(bands.length, ORB_MAX_BANDS);
+    const target = u.uBands.value;
+    for (let i = 0; i < count; i++) target[i] = bands[i];
+    u.uBandCount.value = Math.max(1, count);
 
     // Palette drift: read each base colour as HSL (in sRGB, as picked), rotate
     // the hue, write it into the uniform. Same SRGBColorSpace rule as the ring.

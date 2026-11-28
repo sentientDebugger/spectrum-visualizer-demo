@@ -21,12 +21,36 @@ uniform float uAmount;       // extra bump depth at full bass (GUI "amount")
 uniform float uRestAmount;   // bump depth in silence, so it always ripples
 uniform float uKickAmount;   // outward push at beatPulse = 1
 uniform float uTrebleAmount; // depth of the fine "fizz" layer at full treble
+// The log bands (features.bands), one float each. MAX_BANDS comes from the
+// material's `defines` (PulsingOrb.ts); only the first uBandCount are live.
+uniform float uBands[MAX_BANDS];
+uniform float uBandCount;
+uniform float uSpectrumAmount; // outward push of a vertex whose band is at full level
 
 // VARYINGS: per-vertex outputs the fragment shader reads. The GPU blends them
 // across each triangle, so every pixel gets a smooth in-between value.
 varying float vDisplacement; // how far this point was pushed out (+) or in (-)
 varying vec3 vViewNormal;    // surface normal in view space (camera at origin)
 varying vec3 vViewDir;       // from the surface toward the camera, view space
+
+// A stable pseudo-random number in 0..1 for a point: the same point always
+// gets the same number, but neighbouring points get unrelated ones. This is
+// the classic sin-dot hash; it is fine here because positions are small
+// (|p| ≈ 1), where sin keeps enough precision on every GPU.
+float hash(vec3 p) {
+  return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+}
+
+// The level of the log band this vertex listens to, 0..1. Each vertex picks
+// one band at random (by hashing its position), so every band gets about the
+// same share of the surface. Because the bands are log-spaced, that is
+// musically fair: the bass gets about a third of the vertices, not the ~1%
+// it would get if vertices were spread evenly in Hz. Hashing the position
+// (not the vertex index) keeps every copy of a shared corner in step.
+float vertexBand(vec3 p) {
+  int i = int(min(hash(p) * uBandCount, uBandCount - 1.0));
+  return uBands[i];
+}
 
 void main() {
   // Drift: sliding the sample point through the noise field over time makes
@@ -40,9 +64,17 @@ void main() {
   // Small, fast bumps (4x the frequency) that only appear with treble.
   float fine = snoise(position * uNoiseScale * 4.0 + fineDrift);
 
+  // Spectrum texture: each vertex is pushed out by its own band, so the
+  // surface bristles with whatever is playing (hats and vocals included), not
+  // just the bass. Squaring the band level keeps quiet bands near zero, so
+  // the orb isn't covered in constant fuzz: a typical band level of 0.5
+  // becomes 0.25, while a loud band at 0.9 still reaches 0.81.
+  float band = vertexBand(position);
+
   float displacement = big * (uRestAmount + uBass * uAmount)
                      + uBeat * uKickAmount // kick: the whole orb swells at once
-                     + fine * uTreble * uTrebleAmount;
+                     + fine * uTreble * uTrebleAmount
+                     + band * band * uSpectrumAmount;
 
   // Why along the normal: on a sphere the normal points straight out from the
   // centre, so a positive displacement raises a bump and a negative one digs

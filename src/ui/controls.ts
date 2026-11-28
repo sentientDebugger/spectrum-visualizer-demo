@@ -116,11 +116,13 @@ export function createControls(
   ringFolder.add(ring, 'visible');
 
   // ── Orb ───────────────────────────────────────────────────────────────────
-  // amount and noiseScale are accessors that write the shader uniforms
+  // amount, spectrumAmount and noiseScale are accessors that write the shader uniforms
   // directly. The colors are sRGB hex strings on purpose: the orb's setters
   // turn them into linear THREE.Colors (see PulsingOrb).
   const orbFolder = gui.addFolder('Orb');
   orbFolder.add(orb, 'amount', 0, 0.6, 0.01).name('amount (bass)');
+  // Each vertex listens to one log band: a texture that follows the whole spectrum.
+  orbFolder.add(orb, 'spectrumAmount', 0, 0.4, 0.01).name('amount (spectrum)');
   orbFolder.add(orb, 'noiseScale', 0.3, 4, 0.05).name('noise scale');
   orbFolder.addColor(orb, 'colorA').name('color A (dents)');
   orbFolder.addColor(orb, 'colorB').name('color B (bumps)');

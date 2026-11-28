@@ -44,7 +44,7 @@ Press **H** to show or hide the debug HUD (bottom left).
 ## What you see
 
 - **Spectrum ring**: 64 bars in a circle, bass on one side sweeping round to treble. Height is loudness in that band; colour sweeps orange-red to blue.
-- **Pulsing orb**: a sphere floating inside the ring. Bass makes its bumps deeper, a beat makes the whole thing swell, treble adds fine fizz, and mid/level brighten its glowing rim.
+- **Pulsing orb**: a sphere floating inside the ring. Bass makes its bumps deeper, a beat makes the whole thing swell, treble adds fine fizz, and mid/level brighten its glowing rim. Each point of its surface also listens to one log band, so the whole spectrum (hats and vocals too, not just the kick) shows up as a bristly texture.
 - **Particles**: a static cloud of 4000 points around the scene; louder music spins it faster, treble makes the points bigger and brighter.
 - **Bloom**: very bright pixels glow. Glow strength rises with loudness and flashes on beats.
 - **Beat zoom**: the camera's field of view narrows briefly on each beat.
@@ -122,6 +122,7 @@ Order matters: analysis first so every visual reads *this* frame's numbers. `dt`
 | Placing bars on a circle | [ringLayout.ts](src/visuals/ringLayout.ts) |
 | Colour management: `SRGBColorSpace`, linear vs sRGB | [SpectrumRing.ts](src/visuals/SpectrumRing.ts), [PulsingOrb.ts](src/visuals/PulsingOrb.ts) |
 | Shaders, uniforms, varyings, displacement along the normal | [PulsingOrb.ts](src/visuals/PulsingOrb.ts), [orb.vert.glsl](src/visuals/shaders/orb.vert.glsl) |
+| Uniform arrays, material `defines`, a per-vertex hash (each vertex reads its own band) | [PulsingOrb.ts](src/visuals/PulsingOrb.ts) (`ORB_MAX_BANDS`), [orb.vert.glsl](src/visuals/shaders/orb.vert.glsl) (`vertexBand`) |
 | Simplex noise | [noise.glsl](src/visuals/shaders/noise.glsl) |
 | Fresnel rim, tone-mapping and colour-space includes | [orb.frag.glsl](src/visuals/shaders/orb.frag.glsl) |
 | Orb size and displacement numbers, framing | [orbShape.ts](src/visuals/orbShape.ts) |
@@ -189,6 +190,7 @@ Tweak, watch the HUD and visuals, then reset (reload the page).
 | 9 | **Stage > beat zoom** to 10, or 0 | The fov kick is a camera zoom, not a position move, because OrbitControls owns the camera position. |
 | 10 | **Add a new `Visual`**: create `src/visuals/Waveform.ts` implementing `Visual` (a `Line` whose points follow `features.waveform`), then in [main.ts](src/main.ts) call `stage.add(new Waveform(palette))`. Keep it inside radius 2.5 and height 3 so it fits the ring. | Your first visual that needs no changes to the audio code. Remember `dispose()` frees GPU memory. |
 | 11 | **Swap the noise**: in [orb.vert.glsl](src/visuals/shaders/orb.vert.glsl) replace `snoise(...)` with a plain `sin(position.x * 5.0 + uTime)`. | The shader recompiles on reload (errors only show in the browser console). Compare "organic" noise to a regular wave. |
+| 12 | **Orb > amount (spectrum)**: 0, then 0.3, with **amount (bass)** at 0. Then toggle the test signal's hi-hat voice | At 0 the orb is smooth lumps that follow only the bass. At 0.3 it bristles with every band; the vertices that listen to the treble bands (about one in eight) twitch with each hat and go still when it's muted. In [orb.vert.glsl](src/visuals/shaders/orb.vert.glsl), try `band` instead of `band * band` to see why the level is squared: quiet bands then cover the orb in constant fuzz. |
 
 Handy console hook in dev builds: `window.__viz` exposes `engine`, `extractor`, `features` (the live object) and `stage`. For example `__viz.features.beatCount`, or `__viz.extractor.sensitivity = 2`.
 

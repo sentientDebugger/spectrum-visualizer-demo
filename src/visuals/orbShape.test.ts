@@ -9,13 +9,15 @@ const FLOOR_Y = 0;
 
 describe('orbShape', () => {
   it('adds every term at its peak for the worst-case radius', () => {
-    expect(orbMaxRadius({ radius: 1, restAmount: 0.1, amount: 0.2, kickAmount: 0.3, trebleAmount: 0.4 }))
-      .toBeCloseTo(2);
+    expect(
+      orbMaxRadius({ radius: 1, restAmount: 0.1, amount: 0.2, kickAmount: 0.3, trebleAmount: 0.4, spectrumAmount: 0.5 }),
+    ).toBeCloseTo(2.5);
   });
 
-  it('leaves the kick out of the smallest radius (it only pushes outward)', () => {
-    expect(orbMinRadius({ radius: 1, restAmount: 0.1, amount: 0.2, kickAmount: 0.3, trebleAmount: 0.05 }))
-      .toBeCloseTo(0.65);
+  it('leaves the kick and the spectrum texture out of the smallest radius (they only push outward)', () => {
+    expect(
+      orbMinRadius({ radius: 1, restAmount: 0.1, amount: 0.2, kickAmount: 0.3, trebleAmount: 0.05, spectrumAmount: 0.5 }),
+    ).toBeCloseTo(0.65);
   });
 
   it('keeps the default orb inside the ring, under the ceiling and above the floor', () => {
