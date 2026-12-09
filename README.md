@@ -36,7 +36,7 @@ Open the URL and click **Click to start**. The overlay exists because browsers r
 Pick one in the **Source** folder of the control panel (top right):
 
 - **test signal** (default): a synthesized 120 BPM loop with four voices (kick, hi-hat, bass, pad), so everything works with no music file. You can mute each voice to see which part of the spectrum it lives in.
-- **audio file**: use "load file… (or drop one)", or drag a file anywhere onto the page. It loops.
+- **audio file**: use "load file… (or drop one)", or drag a file anywhere onto the page. It loops. While a file is loaded, a transport bar on top of the debug HUD shows where you are in it: drag the slider to seek (the visuals follow the scrub), or focus it and use the arrow keys to jump 5 s.
 - **microphone**: asks for permission. It is analysed but never sent to the speakers (that would feed back). Needs https or localhost.
 
 Press **H** to show or hide the debug HUD (bottom left).
@@ -87,7 +87,7 @@ The loop lives in [Stage.ts](src/visuals/Stage.ts) (`start`) and the callback in
 3. `stage.update(features)`: bloom strength and the beat fov kick
 4. each visual's `update(features, dt, elapsed)`
 5. `controls.update()` (camera orbit damping), then render through `PostFx`
-6. `hud.draw()`: the 2D overlay, after the 3D render
+6. `hud.draw()` and `transport.update()`: the 2D overlays, after the 3D render
 
 Order matters: analysis first so every visual reads *this* frame's numbers. `dt` is the seconds since the last frame, clamped to 0.1 s. Nothing in the per-frame path allocates (no garbage-collector hiccups).
 
@@ -111,6 +111,7 @@ Order matters: analysis first so every visual reads *this* frame's numbers. `dt`
 | Beat detection | [dsp.ts](src/audio/dsp.ts) (`BeatDetector`), fed by [FeatureExtractor.ts](src/audio/FeatureExtractor.ts) |
 | The debug HUD | [DebugHud.ts](src/ui/DebugHud.ts) |
 | Control panel, file picker, drag and drop | [controls.ts](src/ui/controls.ts) |
+| Transport bar: a file's position, seeking | [Transport.ts](src/ui/Transport.ts), `position` in [AudioEngine.ts](src/audio/AudioEngine.ts) |
 | Dev console hook `window.__viz` | [main.ts](src/main.ts) |
 
 ### Graphics
@@ -224,7 +225,7 @@ spectrum-visualizer-demo/
     ├── main.ts               wiring and frame loop
     ├── types.ts              AudioFeatures and Visual
     ├── audio/                AudioEngine, FeatureExtractor, dsp, testSignal
-    ├── ui/                   controls (GUI), DebugHud, StartOverlay
+    ├── ui/                   controls (GUI), DebugHud, Transport, StartOverlay
     └── visuals/              Stage, PostFx, SpectrumRing, PulsingOrb, ParticleField,
                               Palette, math helpers, shaders/
 ```

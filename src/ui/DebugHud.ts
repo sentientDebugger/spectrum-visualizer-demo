@@ -135,7 +135,8 @@ export class DebugHud {
   private shownSource: SourceKind | null = null;
   private shownState: AudioContextState | null = null;
 
-  constructor(features: Readonly<AudioFeatures>, status: HudStatusSource) {
+  /** `parent` places it: main.ts passes the bottom-left dock (see `.corner-dock` in style.css). */
+  constructor(features: Readonly<AudioFeatures>, status: HudStatusSource, parent: HTMLElement) {
     this.features = features;
     this.status = status;
     this.canvas = document.createElement('canvas');
@@ -145,7 +146,7 @@ export class DebugHud {
     const g = this.canvas.getContext('2d');
     if (g === null) throw new Error('2D canvas not supported');
     this.g = g;
-    document.body.append(this.canvas);
+    parent.append(this.canvas);
 
     for (const hz of LOG_LABELS_HZ) {
       this.logAxisLabels.push({ x: hzToLogX(hz), text: hz >= 1000 ? `${hz / 1000}k` : `${hz}`, align: 'center' });

@@ -41,8 +41,9 @@ const SPECTRUM_FFT_SIZE = 8192;
  *
  * Construct it inside a user gesture (see main.ts).
  *
- * Fires a plain `change` event whenever the source, the loaded file or the
- * play/pause state changes (the GUI listens to it).
+ * Fires a plain `change` event whenever the source, the loaded file, its
+ * length or the play/pause state changes (the GUI and the transport bar listen
+ * to it). The playback position is not an event: read `position` per frame.
  */
 export class AudioEngine extends EventTarget {
   readonly context: AudioContext;
@@ -104,6 +105,8 @@ export class AudioEngine extends EventTarget {
     const emit = (): void => this.emitChange();
     this.audioEl.addEventListener('play', emit);
     this.audioEl.addEventListener('pause', emit);
+    // A new file's length is unknown (NaN) until its metadata has loaded.
+    this.audioEl.addEventListener('durationchange', emit);
 
     // The test signal is the default source, so the HUD shows something right away.
     this.connectSource('test', null);
@@ -172,6 +175,26 @@ export class AudioEngine extends EventTarget {
 
   get playing(): boolean {
     return this._source === 'file' && !this.audioEl.paused;
+  }
+
+  /** Length of the loaded file in seconds; 0 with no file or until its metadata has loaded. */
+  get duration(): number {
+    const d = this.audioEl.duration;
+    return Number.isFinite(d) ? d : 0;
+  }
+
+  /**
+   * Where playback is in the loaded file, in seconds. Not to be confused with
+   * `context.currentTime`, the AudioContext's clock, which never stops or jumps.
+   * Setting it seeks (clamped to the file), playing or paused, whichever source is on.
+   */
+  get position(): number {
+    return this.audioEl.currentTime;
+  }
+
+  set position(seconds: number) {
+    if (!this.hasFile) return;
+    this.audioEl.currentTime = Math.min(this.duration, Math.max(0, seconds));
   }
 
   /**

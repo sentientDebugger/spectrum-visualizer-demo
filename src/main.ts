@@ -5,6 +5,7 @@ import type { AudioFeatures } from './types';
 import { createControls } from './ui/controls';
 import { DebugHud } from './ui/DebugHud';
 import { showStartOverlay } from './ui/StartOverlay';
+import { Transport } from './ui/Transport';
 import { ParticleField } from './visuals/ParticleField';
 import { Palette } from './visuals/Palette';
 import { PulsingOrb } from './visuals/PulsingOrb';
@@ -35,7 +36,13 @@ async function main(): Promise<void> {
   // "inside the click". Don't put another `await` before this line.
   const engine = new AudioEngine();
   const extractor = new FeatureExtractor(engine.spectrumAnalyser, engine.fastAnalyser);
-  const hud = new DebugHud(extractor.features, engine);
+  // The bottom-left corner holds the debug HUD, with the transport bar (a
+  // loaded file's position and seek slider) stacked on top. See style.css.
+  const dock = document.createElement('div');
+  dock.className = 'corner-dock';
+  document.body.append(dock);
+  const hud = new DebugHud(extractor.features, engine, dock);
+  const transport = new Transport(engine, dock);
 
   // The Stage owns the renderer, camera and render loop. The canvas sits behind
   // the HUD and the GUI (see style.css).
@@ -56,7 +63,7 @@ async function main(): Promise<void> {
   }
 
   // The frame order matters: analysis first, so visuals read this frame's
-  // features; then the visuals; then the Stage renders; then the 2D HUD.
+  // features; then the visuals; then the Stage renders; then the 2D overlays.
   // dt (clamped to 0.1 s) and elapsed come from the Stage's Timer. Nothing in
   // these callbacks may allocate.
   stage.start(
@@ -68,7 +75,10 @@ async function main(): Promise<void> {
         stage.visuals[i]?.update(extractor.features, dt, elapsed);
       }
     },
-    () => hud.draw(),
+    () => {
+      hud.draw();
+      transport.update();
+    },
   );
 }
 

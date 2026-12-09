@@ -38,14 +38,77 @@ body {
   z-index: 0;
 }
 
-/* Debug HUD: fixed bottom-left. Its pixel size is set from DebugHud.ts. */
-.debug-hud {
+/* Bottom-left corner: the debug HUD with the transport bar stacked on top.
+   A flex column, so when the HUD is hidden (H) the bar drops into the corner,
+   and while the HUD shows the bar stretches to its width. The dock lets
+   pointer events through; only the bar itself takes clicks. */
+.corner-dock {
   position: fixed;
   left: 12px;
   bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 5; /* below the start overlay */
+}
+
+/* Debug HUD. Its pixel size is set from DebugHud.ts. */
+.debug-hud {
   border-radius: 6px;
   pointer-events: none; /* never block clicks or drops on the page */
-  z-index: 5; /* below the start overlay */
+}
+
+/* Transport bar for a loaded file (Transport.ts), styled like the HUD. */
+.transport {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 320px;
+  box-sizing: border-box;
+  padding: 4px 10px 4px 4px;
+  border-radius: 6px;
+  background: rgba(8, 10, 18, 0.82);
+  color: #aeb4c8;
+  font: 11px ui-monospace, SFMono-Regular, Menlo, monospace;
+  color-scheme: dark; /* the browser draws a dark slider track */
+  pointer-events: auto;
+}
+
+/* `display: flex` above would otherwise beat the hidden attribute. */
+.transport[hidden] {
+  display: none;
+}
+
+.transport-play {
+  flex: none;
+  width: 28px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #e8eaf2;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.transport-play:hover,
+.transport-play:focus-visible {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.transport-seek {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  accent-color: #00d5ff; /* the played part of the track, in the HUD's cyan */
+  cursor: pointer;
+}
+
+.transport-seek:disabled {
+  cursor: default;
 }
 
 /* Shown while a file is dragged over the page. */
