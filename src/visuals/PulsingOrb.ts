@@ -16,7 +16,14 @@ import vertexGlsl from './shaders/orb.vert.glsl?raw';
  * smooth, cheap for a GPU.
  */
 const DETAIL = 48;
-/** Starting noise frequency: about three bumps across the orb's diameter. */
+/**
+ * Starting noise frequency. The shader samples the noise at
+ * position × noiseScale, so across the orb's diameter (2 × ORB_SHAPE.radius
+ * = 1.7) this gives 1.7 × 1.6 ≈ 2.7 noise periods: a little under three
+ * bumps. (At the earlier radius of 1 it was 3.2, so the bumps are now ~18%
+ * larger relative to the orb.) Kept at 1.6 because the look was tuned by eye
+ * at this size.
+ */
 const DEFAULT_NOISE_SCALE = 1.6;
 const DEFAULT_COLOR_A = '#24125e'; // deep indigo, in the dents
 const DEFAULT_COLOR_B = '#ff4fb0'; // hot pink, on the bumps

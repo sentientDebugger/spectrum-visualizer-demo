@@ -73,10 +73,11 @@ void main() {
   // becomes 0.25, while a loud band at 0.9 still reaches 0.81.
   float band = vertexBand(position);
 
-  // Swell: the whole orb grows when the spectrum gets fuller than it was a
-  // moment ago (a snare, a vocal entry, a synth stab) and shrinks when it
-  // thins out, in proportion to the change. Every vertex gets the same push,
-  // so the shape doesn't change, only its size.
+  // Swell: the whole orb's size shows where the overall spectrum level sits
+  // within its last half second. It grows toward full at a fresh high (a
+  // snare, a vocal entry, a synth stab) and shrinks toward empty at a fresh
+  // low, whatever the size of the step. Every vertex gets the same push, so
+  // the shape doesn't change, only its size.
   float swell = uSwell * uSwellAmount;
 
   float displacement = big * (uRestAmount + uBass * uAmount)

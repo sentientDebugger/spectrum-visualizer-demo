@@ -460,8 +460,18 @@ export class RangeFollower implements RangeFollowerOptions {
   /** Call once per frame with this frame's value. */
   update(value: number, dt: number): void {
     // Start both edges at the first value instead of 0, like BeatDetector's
-    // average: otherwise the range would start as 0..value, a fake "quiet
-    // moment" that takes several seconds to fade.
+    // average. That matters when the follower is created while a sound is
+    // already playing (and in tests): the range starts at the current level
+    // instead of a fake 0..value.
+    //
+    // In this app it rarely helps, honestly. The swell's follower sees its
+    // first value when the bands are still at 0 (they ramp up from there,
+    // and the first dt can be 0), so it primes at about 0. Every return from
+    // silence (a pause, a file switch, a new band count reallocating the
+    // bands) leaves `low` near 0 the same way. Then, while `low` catches up
+    // at λ (about half a second at the default 1.87), the level sits near
+    // the top of the range and the swell reads high, near full. That's
+    // bounded and reads as an entrance swell, so it's left as is.
     if (!this.primed) {
       this.low = value;
       this.high = value;

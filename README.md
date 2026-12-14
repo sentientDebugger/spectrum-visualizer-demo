@@ -44,7 +44,7 @@ Press **H** to show or hide the debug HUD (bottom left).
 ## What you see
 
 - **Spectrum ring**: 64 bars in a circle, bass on one side sweeping round to treble. Height is loudness in that band; colour sweeps orange-red to blue.
-- **Pulsing orb**: a sphere floating inside the ring. Bass makes its bumps deeper, treble adds fine fizz, and mid/level brighten its glowing rim. The whole orb swells and shrinks with changes in the overall spectrum level: it grows the moment the music gets fuller than it was half a second ago (a snare, a vocal entry, a synth stab) and shrinks when it thins out, in proportion to the change. Each beat adds a small extra jolt. Each point of its surface also listens to one log band, so the whole spectrum (hats and vocals too, not just the kick) shows up as a bristly texture.
+- **Pulsing orb**: a sphere floating inside the ring. Bass makes its bumps deeper, treble adds fine fizz, and mid/level brighten its glowing rim. The whole orb's size shows where the overall spectrum level sits within its last half second: it grows toward full at a fresh high (a snare, a vocal entry, a synth stab) and shrinks toward empty at a fresh low. Each beat adds a small extra jolt. Each point of its surface also listens to one log band, so the whole spectrum (hats and vocals too, not just the kick) shows up as a bristly texture.
 - **Particles**: a static cloud of 4000 points around the scene; louder music spins it faster, treble makes the points bigger and brighter.
 - **Bloom**: very bright pixels glow. Glow strength rises with loudness and flashes on beats.
 - **Beat zoom**: the camera's field of view narrows briefly on each beat.

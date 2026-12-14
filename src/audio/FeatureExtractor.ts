@@ -117,9 +117,18 @@ export class FeatureExtractor {
   // mix. Music files and the mic land elsewhere (so do other sensitivity,
   // dB-window and band-sampling settings): watch the HUD's swell row and move
   // the ticks to either side of where the bar spends its time.
-  /** Manual mode: spectrumLevel at or below this gives swell 0. Above silence (and the quiet pad + hat), so a quiet orb rests at its normal size. */
+  /**
+   * Manual mode: spectrumLevel at or below this gives swell 0. Above silence
+   * (and the quiet pad + hat), so a quiet orb rests at its normal size. If the
+   * sliders cross (floor above full), update() sorts the pair, so the lower
+   * one is always the floor.
+   */
   swellFloor = 0.35;
-  /** Manual mode: spectrumLevel at or above this gives swell 1 (fully swollen). About the loudest moment of the test signal. */
+  /**
+   * Manual mode: spectrumLevel at or above this gives swell 1 (fully swollen).
+   * About the loudest moment of the test signal. Sorted with swellFloor, so
+   * the higher of the two is always full.
+   */
   swellFull = 0.5;
   /** Rise speed of the swell: ~63% in 42 ms, close to the meters' attack (30), so a rise shows almost at once. */
   swellAttack = 24;
@@ -223,8 +232,11 @@ export class FeatureExtractor {
     // quick attack/release, just enough to take the frame-to-frame edge off.
     const range = this.swellRange;
     range.update(f.spectrumLevel, dt); // every frame, so turning auto on is instant
-    const floor = this.swellAuto ? range.floor : this.swellFloor;
-    const full = this.swellAuto ? range.full : this.swellFull;
+    // The manual pair is sorted: two sliders can cross, and remap01 with
+    // floor > full would turn the swell upside down (full swell below the
+    // floor). Sorted, crossed sliders simply swap roles.
+    const floor = this.swellAuto ? range.floor : Math.min(this.swellFloor, this.swellFull);
+    const full = this.swellAuto ? range.full : Math.max(this.swellFloor, this.swellFull);
     f.swell = dampAttackRelease(f.swell, remap01(f.spectrumLevel, floor, full), this.swellAttack, this.swellRelease, dt);
     f.swellFloor = floor; // the effective values, for the HUD's ticks (like beatTrigger)
     f.swellFull = full;
