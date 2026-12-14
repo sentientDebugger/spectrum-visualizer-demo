@@ -34,7 +34,7 @@ export class SpectrumRing implements Visual {
   // Public fields: the GUI binds to these directly.
   radius = 3;
   maxHeight = 2;
-  visible = true;
+  visible = false;
 
   private mesh: InstancedMesh | null = null;
   private readonly palette: Palette;

@@ -39,11 +39,11 @@ Pick one in the **Source** folder of the control panel (top right):
 - **audio file**: use "load file… (or drop one)", or drag a file anywhere onto the page. It loops. While a file is loaded, a transport bar on top of the debug HUD shows where you are in it: drag the slider to seek (the visuals follow the scrub), or focus it and use the arrow keys to jump 5 s.
 - **microphone**: asks for permission. It is analysed but never sent to the speakers (that would feed back). Needs https or localhost.
 
-Press **H** to show or hide the debug HUD (bottom left).
+Press **H** to show or hide the debug HUD (bottom left). On narrow screens (1024 px wide or less: phones, most tablets) the HUD starts hidden and the control panel starts collapsed; tap the panel's title to open it, and tick **debug HUD (H)** to show the HUD.
 
 ## What you see
 
-- **Spectrum ring**: 64 bars in a circle, bass on one side sweeping round to treble. Height is loudness in that band; colour sweeps orange-red to blue.
+- **Spectrum ring** (hidden by default; turn it on with **Ring > visible**): 64 bars in a circle, bass on one side sweeping round to treble. Height is loudness in that band; colour sweeps orange-red to blue.
 - **Pulsing orb**: a sphere floating inside the ring. Bass makes its bumps deeper, treble adds fine fizz, and mid/level brighten its glowing rim. The whole orb's size shows where the overall spectrum level sits within its last half second: it grows toward full at a fresh high (a snare, a vocal entry, a synth stab) and shrinks toward empty at a fresh low. Each beat adds a small extra jolt. Each point of its surface also listens to one log band, so the whole spectrum (hats and vocals too, not just the kick) shows up as a bristly texture.
 - **Particles**: a static cloud of 4000 points around the scene; louder music spins it faster, treble makes the points bigger and brighter.
 - **Bloom**: very bright pixels glow. Glow strength rises with loudness and flashes on beats.
@@ -180,7 +180,7 @@ The swell's floor and full level adapt too (**auto range**, on by default). A `R
 
 ## Experiments to try
 
-Tweak, watch the HUD and visuals, then reset (reload the page).
+Tweak, watch the HUD and visuals, then reset (reload the page). Experiments 1, 2 and 4 watch the bars, so turn on **Ring > visible** first.
 
 | # | Experiment | What to look for |
 | --- | --- | --- |

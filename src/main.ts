@@ -27,6 +27,9 @@ declare global {
   }
 }
 
+/** Viewport width (px) at or below which the panel and HUD start tucked away: phones and most tablets. */
+const NARROW_MAX_WIDTH = 1024;
+
 async function main(): Promise<void> {
   await showStartOverlay();
 
@@ -56,7 +59,17 @@ async function main(): Promise<void> {
   stage.add(orb);
   const particles = new ParticleField(palette);
   stage.add(particles);
-  createControls(engine, extractor, hud, stage, ring, orb, particles, palette);
+  const gui = createControls(engine, extractor, hud, stage, ring, orb, particles, palette);
+
+  // Go by viewport width, checked once at startup: on a narrow screen (a phone,
+  // a tablet, or just a narrow desktop window) the panel and HUD would cover the
+  // visuals, so start with the panel collapsed and the HUD hidden. Both stay
+  // close: tap the panel's title, then tick its "debug HUD (H)" checkbox (or
+  // press H with a keyboard).
+  if (window.matchMedia(`(max-width: ${NARROW_MAX_WIDTH}px)`).matches) {
+    gui.close();
+    hud.visible = false;
+  }
 
   if (import.meta.env.DEV) {
     window.__viz = { engine, extractor, features: extractor.features, stage };
