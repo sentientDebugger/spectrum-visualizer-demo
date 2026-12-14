@@ -36,8 +36,12 @@ export class Stage {
   /** Visuals added with add(); main.ts updates them once per frame. */
   readonly visuals: Visual[] = [];
   readonly post: PostFx;
-  /** Degrees the fov narrows on a beat (0 = off). See update(). */
-  fovKick = 3;
+  /**
+   * Degrees the fov narrows on a beat (0 = off). See update(). Kept to a
+   * subtle 1°: the orb's swell already moves on every change in the music,
+   * and a big camera kick on top of it reads as shake.
+   */
+  fovKick = 1;
   /** Latest frame step, handed to the composer. */
   private dt = 0;
 

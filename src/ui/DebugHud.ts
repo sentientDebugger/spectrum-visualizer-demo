@@ -6,7 +6,7 @@ import type { AudioFeatures } from '../types';
 // Canvas size in CSS pixels. The backing store is multiplied by devicePixelRatio
 // so lines and text stay crisp on HiDPI ("Retina") screens.
 const W = 440;
-const H = 340;
+const H = 364;
 const PAD = 8;
 const PLOT_L = PAD;
 const PLOT_R = W - PAD;
@@ -36,7 +36,7 @@ const METER_L = 316;
 const METER_SLOT = 30;
 const METER_W = 16;
 
-// Beat row (bottom).
+// Beat row.
 const BEAT_Y = 314;
 const BEAT_H = 12;
 const BEAT_BAR_L = 44;
@@ -45,6 +45,10 @@ const BEAT_BAR_W = BEAT_BAR_R - BEAT_BAR_L;
 const BEAT_VIEW_MAX = 2; // beat energy shown at the right end of the bar
 const LAMP_X = METER_L + 8;
 const LAMP_R = 8;
+
+// Swell row (bottom): same bar and lamp positions as the beat row, one row down.
+const SWELL_Y = BEAT_Y + 24;
+const SWELL_H = BEAT_H;
 
 const LABEL_STEP_HZ = 4000;
 const LOG_LABELS_HZ = [50, 100, 200, 500, 1000, 2000, 5000, 10000];
@@ -60,6 +64,7 @@ const COLOR_BASS = 'rgba(255, 170, 60, 0.22)';
 const COLOR_BASS_TEXT = '#ffb347';
 const COLOR_WAVE = '#9cff8a';
 const COLOR_TRIGGER = '#ffffff';
+const COLOR_SWELL = '#00d5ff';
 const FONT = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
 
 const SOURCE_LABEL: Record<SourceKind, string> = {
@@ -105,6 +110,12 @@ type HudStatusSource = Pick<AudioEngine, 'source' | 'context'>;
  * a third of the width. Then the bass/mid/treble/level meters, and the beat
  * detector: its raw bass input (linear amplitude), the trigger level it must
  * cross (white tick), a lamp that flashes with beatPulse, and the beat count.
+ * Last, the swell: its input, the mean of the log bands (spectrumLevel), with
+ * white ticks at the floor (→ 0) and full (→ 1) levels, and a cyan lamp that
+ * glows with the swell. In auto range mode the ticks chase the bar, marking
+ * its low and high over the last half second (never closer than min span),
+ * so the lamp shows where the bar sits between them: bright at a fresh high,
+ * dark at a fresh low, about half lit when the bar holds steady.
  */
 export class DebugHud {
   private readonly features: Readonly<AudioFeatures>;
@@ -185,6 +196,7 @@ export class DebugHud {
     this.drawBands();
     this.drawMeters();
     this.drawBeat();
+    this.drawSwell();
     this.drawLabels(); // last, so text stays readable on top of the plots
   }
 
@@ -210,6 +222,7 @@ export class DebugHud {
     g.fillText(this.fastText, PAD, 13);
     g.fillText(this.logText, LOG_L, LOG_LABEL_Y);
     g.fillText('beat', PAD, BEAT_Y + 1);
+    g.fillText('swell', PAD, SWELL_Y + 1);
     g.fillText(this.beatText, LAMP_X + LAMP_R + 8, BEAT_Y + 1);
     g.fillStyle = COLOR_DIM;
     g.textAlign = 'right';
@@ -348,6 +361,40 @@ export class DebugHud {
     }
   }
 
+  /**
+   * The swell's input vs. its range: the bar is the band mean (0..1 across the
+   * bar), the white ticks are the effective floor and full levels. Below the
+   * floor the swell heads for 0, past full for 1, and in between it follows
+   * the bar's position between the ticks. In auto range mode the ticks move:
+   * they snap outward when the bar passes them and close back in around it
+   * within about half a second. The lamp shows the swell itself; its quick
+   * attack/release (~40–60 ms) only smooths it a little, so it follows the
+   * bar closely.
+   */
+  private drawSwell(): void {
+    const g = this.g;
+    const f = this.features;
+    g.fillStyle = COLOR_TRACK;
+    g.fillRect(BEAT_BAR_L, SWELL_Y, BEAT_BAR_W, SWELL_H);
+    g.fillStyle = COLOR_SWELL;
+    g.fillRect(BEAT_BAR_L, SWELL_Y, swellX(f.spectrumLevel) - BEAT_BAR_L, SWELL_H);
+    g.fillStyle = COLOR_TRIGGER;
+    g.fillRect(swellX(f.swellFloor) - 1, SWELL_Y - 3, 2, SWELL_H + 6);
+    g.fillRect(swellX(f.swellFull) - 1, SWELL_Y - 3, 2, SWELL_H + 6);
+
+    const cy = SWELL_Y + SWELL_H / 2;
+    g.beginPath();
+    g.arc(LAMP_X, cy, LAMP_R, 0, Math.PI * 2);
+    g.fillStyle = COLOR_TRACK;
+    g.fill();
+    if (f.swell > 0.01) {
+      g.globalAlpha = f.swell;
+      g.fillStyle = COLOR_SWELL;
+      g.fill();
+      g.globalAlpha = 1;
+    }
+  }
+
   /** Matches the backing store to devicePixelRatio, which changes when the window moves to another screen. */
   private syncCanvasSize(): void {
     const dpr = window.devicePixelRatio || 1;
@@ -425,6 +472,11 @@ function hzToX(hz: number, nyquist: number): number {
 /** x of a beat-energy value on the beat row, clamped to the bar. */
 function beatX(value: number): number {
   return BEAT_BAR_L + Math.min(1, Math.max(0, value / BEAT_VIEW_MAX)) * BEAT_BAR_W;
+}
+
+/** x of a 0..1 value on the swell row, clamped to the bar. */
+function swellX(value: number): number {
+  return BEAT_BAR_L + Math.min(1, Math.max(0, value)) * BEAT_BAR_W;
 }
 
 /** x of a frequency on the log-bands axis: equal ratios → equal distances. */

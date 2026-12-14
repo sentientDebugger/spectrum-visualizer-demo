@@ -116,17 +116,50 @@ export function createControls(
   ringFolder.add(ring, 'visible');
 
   // ── Orb ───────────────────────────────────────────────────────────────────
-  // amount, spectrumAmount and noiseScale are accessors that write the shader uniforms
-  // directly. The colors are sRGB hex strings on purpose: the orb's setters
-  // turn them into linear THREE.Colors (see PulsingOrb).
+  // amount, kickAmount, spectrumAmount, swellAmount and noiseScale are accessors
+  // that write the shader uniforms directly. The colors are sRGB hex strings on
+  // purpose: the orb's setters turn them into linear THREE.Colors (see PulsingOrb).
   const orbFolder = gui.addFolder('Orb');
   orbFolder.add(orb, 'amount', 0, 0.6, 0.01).name('amount (bass)');
+  // The whole orb jumps out on each beat, then settles (follows beatPulse).
+  orbFolder.add(orb, 'kickAmount', 0, 0.3, 0.01).name('amount (beat kick)');
   // Each vertex listens to one log band: a texture that follows the whole spectrum.
   orbFolder.add(orb, 'spectrumAmount', 0, 0.4, 0.01).name('amount (spectrum)');
   orbFolder.add(orb, 'noiseScale', 0.3, 4, 0.05).name('noise scale');
   orbFolder.addColor(orb, 'colorA').name('color A (dents)');
   orbFolder.addColor(orb, 'colorB').name('color B (bumps)');
   orbFolder.add(orb, 'visible');
+
+  // ── Swell ─────────────────────────────────────────────────────────────────
+  // The orb's whole-body swell. swell = the mean of the log bands, remapped so
+  // floor → 0 and full → 1 (clamped), then eased with its own attack/release.
+  // With auto range on, floor and full follow the recent low and high of the
+  // band mean (a RangeFollower): memory λ sets how fast an old extreme is
+  // forgotten (1.87: about half a second, so the swell reacts to changes;
+  // try 0.15 for song-level loudness). Min span is the narrowest the range
+  // may get: it only takes over in steadier moments, where it sets how big a
+  // change makes a full 0 → 1 swing (smaller = twitchier, larger = calmer).
+  // With it off, the manual floor and full are used. Only the sliders of the
+  // active mode are enabled. The HUD's swell row shows the band mean against
+  // the two (effective) ticks.
+  const swellFolder = gui.addFolder('Swell');
+  swellFolder.add(orb, 'swellAmount', 0, 0.6, 0.01).name('amount');
+  const swellAutoCtrl = swellFolder.add(extractor, 'swellAuto').name('auto range');
+  const swellFloorCtrl = swellFolder.add(extractor, 'swellFloor', 0, 1, 0.01).name('floor (manual)');
+  const swellFullCtrl = swellFolder.add(extractor, 'swellFull', 0, 1, 0.01).name('full (manual)');
+  const swellRange = extractor.swellRange;
+  const swellMemoryCtrl = swellFolder.add(swellRange, 'lambda', 0.02, 2, 0.01).name('auto memory λ');
+  const swellSpanCtrl = swellFolder.add(swellRange, 'minSpan', 0.01, 0.5, 0.01).name('auto min span');
+  swellFolder.add(extractor, 'swellAttack', 0.5, 30, 0.5).name('attack λ');
+  swellFolder.add(extractor, 'swellRelease', 0.25, 20, 0.25).name('release λ');
+  const syncSwellMode = (auto: boolean): void => {
+    swellFloorCtrl.disable(auto);
+    swellFullCtrl.disable(auto);
+    swellMemoryCtrl.disable(!auto);
+    swellSpanCtrl.disable(!auto);
+  };
+  swellAutoCtrl.onChange(syncSwellMode);
+  syncSwellMode(extractor.swellAuto);
 
   // ── Stage ─────────────────────────────────────────────────────────────────
   const stageFolder = gui.addFolder('Stage');

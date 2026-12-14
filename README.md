@@ -44,12 +44,12 @@ Press **H** to show or hide the debug HUD (bottom left).
 ## What you see
 
 - **Spectrum ring**: 64 bars in a circle, bass on one side sweeping round to treble. Height is loudness in that band; colour sweeps orange-red to blue.
-- **Pulsing orb**: a sphere floating inside the ring. Bass makes its bumps deeper, a beat makes the whole thing swell, treble adds fine fizz, and mid/level brighten its glowing rim. Each point of its surface also listens to one log band, so the whole spectrum (hats and vocals too, not just the kick) shows up as a bristly texture.
+- **Pulsing orb**: a sphere floating inside the ring. Bass makes its bumps deeper, treble adds fine fizz, and mid/level brighten its glowing rim. The whole orb swells and shrinks with changes in the overall spectrum level: it grows the moment the music gets fuller than it was half a second ago (a snare, a vocal entry, a synth stab) and shrinks when it thins out, in proportion to the change. Each beat adds a small extra jolt. Each point of its surface also listens to one log band, so the whole spectrum (hats and vocals too, not just the kick) shows up as a bristly texture.
 - **Particles**: a static cloud of 4000 points around the scene; louder music spins it faster, treble makes the points bigger and brighter.
 - **Bloom**: very bright pixels glow. Glow strength rises with loudness and flashes on beats.
 - **Beat zoom**: the camera's field of view narrows briefly on each beat.
 - **Palette drift**: one shared hue offset slowly rotates the colours of the ring, orb and particles.
-- **Debug HUD**: a 2D canvas showing what the code "hears" (raw spectrum, waveform, log bands, meters, beat detector). Use it to understand any visual.
+- **Debug HUD**: a 2D canvas showing what the code "hears" (raw spectrum, waveform, log bands, meters, beat detector, the orb's swell). Use it to understand any visual.
 
 Drag to orbit the camera, scroll to zoom. The camera auto-rotates slowly.
 
@@ -76,7 +76,7 @@ Only one source is connected at a time. Both analysers sit *before* the volume n
                                        place)                    └──▶ DebugHud (2D overlay)
 ```
 
-[AudioFeatures](src/types.ts) is the only contract between audio and graphics: spectrum bytes, waveform, `bands`, `bass`/`mid`/`treble`, `level`, `beat`, `beatPulse`, and a few debug fields. Visuals never touch an analyser; they implement the small `Visual` interface (`object`, `update`, `dispose`) from the same file.
+[AudioFeatures](src/types.ts) is the only contract between audio and graphics: spectrum bytes, waveform, `bands`, `bass`/`mid`/`treble`, `level`, `spectrumLevel` (the mean of the bands) and `swell` (that mean compared with its recent range, for the orb), `beat`, `beatPulse`, and a few debug fields. Visuals never touch an analyser; they implement the small `Visual` interface (`object`, `update`, `dispose`) from the same file.
 
 ### Frame order
 
@@ -109,6 +109,7 @@ Order matters: analysis first so every visual reads *this* frame's numbers. `dt`
 | Smoothing: `damp`, attack and release | [dsp.ts](src/audio/dsp.ts) (`damp`, `dampAttackRelease`), [FeatureExtractor.ts](src/audio/FeatureExtractor.ts) |
 | Loudness: dB to amplitude, RMS | [dsp.ts](src/audio/dsp.ts) (`dbToAmplitude`, `averageAmplitude`, `rms`) |
 | Beat detection | [dsp.ts](src/audio/dsp.ts) (`BeatDetector`), fed by [FeatureExtractor.ts](src/audio/FeatureExtractor.ts) |
+| The swell: band mean, remapped between a floor and a full level (auto range: they follow the last half second), quick envelope | [FeatureExtractor.ts](src/audio/FeatureExtractor.ts) (`spectrumLevel`, `swell`), [dsp.ts](src/audio/dsp.ts) (`remap01`, `RangeFollower`) |
 | The debug HUD | [DebugHud.ts](src/ui/DebugHud.ts) |
 | Control panel, file picker, drag and drop | [controls.ts](src/ui/controls.ts) |
 | Transport bar: a file's position, seeking | [Transport.ts](src/ui/Transport.ts), `position` in [AudioEngine.ts](src/audio/AudioEngine.ts) |
@@ -127,6 +128,7 @@ Order matters: analysis first so every visual reads *this* frame's numbers. `dt`
 | Simplex noise | [noise.glsl](src/visuals/shaders/noise.glsl) |
 | Fresnel rim, tone-mapping and colour-space includes | [orb.frag.glsl](src/visuals/shaders/orb.frag.glsl) |
 | Orb size and displacement numbers, framing | [orbShape.ts](src/visuals/orbShape.ts) |
+| The swell term: one push for every vertex, left out of the colour | [orb.vert.glsl](src/visuals/shaders/orb.vert.glsl) (`swell`) |
 | Post-processing: render target, HDR half-float, MSAA, bloom, `OutputPass` | [PostFx.ts](src/visuals/PostFx.ts) |
 | Beat fov kick | [Stage.ts](src/visuals/Stage.ts) (`update`), [polish.ts](src/visuals/polish.ts) (`kickedFov`) |
 | Bloom strength formula | [polish.ts](src/visuals/polish.ts) (`bloomStrength`) |
@@ -159,7 +161,9 @@ Humans hear pitch as ratios: each octave doubles the frequency. On the FFT's lin
 
 ### Smoothing
 
-Raw values flicker, so each one is eased toward its target with `damp`, which is **frame-rate independent**: it closes the fraction `1 − e^(−λ·dt)` of the gap each frame, so 60 fps and 120 fps behave the same. `dampAttackRelease` uses one speed when rising (attack, default λ = 30, a hit shows in about two frames) and another when falling (release). There are two release speeds: 6 for the meters and orb (smooth) and 12 for the bars (snappier, so each note reads as its own movement).
+Raw values flicker, so each one is eased toward its target with `damp`, which is **frame-rate independent**: it closes the fraction `1 − e^(−λ·dt)` of the gap each frame, so 60 fps and 120 fps behave the same. `dampAttackRelease` uses one speed when rising (attack, default λ = 30, a hit shows in about two frames) and another when falling (release). There are two release speeds: 6 for the meters and orb (smooth) and 12 for the bars (snappier, so each note reads as its own movement). The orb's swell has its own quick envelope (attack 24, release 16.25: about 40 and 60 ms) that only takes the frame-to-frame edge off; its character comes from the auto range below.
+
+The swell's floor and full level adapt too (**auto range**, on by default). A `RangeFollower` tracks the band mean's low and high over about the last half second (λ = 1.87), snapping out to each new extreme. So the swell says where the level sits within its own last half second, and swings both ways around the middle with every change: on a dense song it crosses nearly all of 0..1. In steadier moments the range shrinks to its minimum width (`min span`, 0.04), which stops tiny wobbles being blown up to full swings; only there does `min span` set the sensitivity (smaller is twitchier, larger is calmer). The cost: song-level loudness doesn't show, because a quiet section only shrinks the orb while it is getting quieter. A long memory (λ ≈ 0.15, several seconds) brings that back. A fixed window (auto off) can't fit every source: a dense mix pins the orb at full size, a quiet one never swells it.
 
 ### Beat detection
 
@@ -192,6 +196,7 @@ Tweak, watch the HUD and visuals, then reset (reload the page).
 | 10 | **Add a new `Visual`**: create `src/visuals/Waveform.ts` implementing `Visual` (a `Line` whose points follow `features.waveform`), then in [main.ts](src/main.ts) call `stage.add(new Waveform(palette))`. Keep it inside radius 2.5 and height 3 so it fits the ring. | Your first visual that needs no changes to the audio code. Remember `dispose()` frees GPU memory. |
 | 11 | **Swap the noise**: in [orb.vert.glsl](src/visuals/shaders/orb.vert.glsl) replace `snoise(...)` with a plain `sin(position.x * 5.0 + uTime)`. | The shader recompiles on reload (errors only show in the browser console). Compare "organic" noise to a regular wave. |
 | 12 | **Orb > amount (spectrum)**: 0, then 0.3, with **amount (bass)** at 0. Then toggle the test signal's hi-hat voice | At 0 the orb is smooth lumps that follow only the bass. At 0.3 it bristles with every band; the vertices that listen to the treble bands (about one in eight) twitch with each hat and go still when it's muted. In [orb.vert.glsl](src/visuals/shaders/orb.vert.glsl), try `band` instead of `band * band` to see why the level is squared: quiet bands then cover the orb in constant fuzz. |
+| 13 | **Swell**, with the HUD's swell row in view: set **auto min span** to 0.02, then 0.2. Then set **auto memory λ** to 0.15 (with **attack λ** / **release λ** at about 8 / 2.5) and mute the test signal's kick and bass. Then switch **auto range** off | The cyan bar is the band mean, the white ticks are floor (→ 0) and full (→ 1), and the lamp is the swell. By default the ticks hug the bar, marking its low and high over the last half second, and the lamp swings from dark to bright as the bar dips and rises. At 0.02 even small wobbles in steady passages become full swings; at 0.2 the range mostly sits at min span and the swell calms down. With memory 0.15 the ticks drift slowly and the swell shows how loud this part is compared with the last few bars: muting kick and bass shrinks the orb, then over 5–10 s the ticks close in and it swells back. With auto off the ticks freeze at the manual 0.35 and 0.5 (fitted to the full test loop). |
 
 Handy console hook in dev builds: `window.__viz` exposes `engine`, `extractor`, `features` (the live object) and `stage`. For example `__viz.features.beatCount`, or `__viz.extractor.sensitivity = 2`.
 

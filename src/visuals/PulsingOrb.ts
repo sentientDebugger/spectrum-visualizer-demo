@@ -59,6 +59,8 @@ export class PulsingOrb implements Visual {
     uAmount: { value: ORB_SHAPE.amount },
     uNoiseScale: { value: DEFAULT_NOISE_SCALE },
     uRestAmount: { value: ORB_SHAPE.restAmount },
+    uSwell: { value: 0 },
+    uSwellAmount: { value: ORB_SHAPE.swellAmount },
     uKickAmount: { value: ORB_SHAPE.kickAmount },
     uTrebleAmount: { value: ORB_SHAPE.trebleAmount },
     // A Float32Array sized once: update() copies the bands into it in place.
@@ -115,6 +117,22 @@ export class PulsingOrb implements Visual {
     this.uniforms.uAmount.value = value;
   }
 
+  /** Outward push of the whole orb at full swell. The swell centres near 0.5 and swings with changes in the overall spectrum level. */
+  get swellAmount(): number {
+    return this.uniforms.uSwellAmount.value;
+  }
+  set swellAmount(value: number) {
+    this.uniforms.uSwellAmount.value = value;
+  }
+
+  /** Extra outward push of the whole orb on a beat, on top of the swell. */
+  get kickAmount(): number {
+    return this.uniforms.uKickAmount.value;
+  }
+  set kickAmount(value: number) {
+    this.uniforms.uKickAmount.value = value;
+  }
+
   /** Outward push of a vertex whose own band is at full level (the spectrum texture). */
   get spectrumAmount(): number {
     return this.uniforms.uSpectrumAmount.value;
@@ -159,7 +177,7 @@ export class PulsingOrb implements Visual {
     this.object.visible = this.visible;
     if (!this.visible) return;
 
-    // The whole per-frame cost on the CPU: copy six numbers and the bands, then
+    // The whole per-frame cost on the CPU: copy seven numbers and the bands, then
     // hue-shift two colours (below). The features are already smoothed
     // (attack/release in FeatureExtractor), so they go in raw.
     const u = this.uniforms;
@@ -168,6 +186,7 @@ export class PulsingOrb implements Visual {
     u.uMid.value = features.mid;
     u.uTreble.value = features.treble;
     u.uLevel.value = features.level;
+    u.uSwell.value = features.swell;
     u.uBeat.value = features.beatPulse;
     // The bands, copied into the uniform's fixed-size array (no allocation).
     // Bands past ORB_MAX_BANDS are dropped; the GUI never asks for more.

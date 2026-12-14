@@ -19,7 +19,9 @@ uniform float uBeat;         // beatPulse: 1 on a beat, decays toward 0
 uniform float uNoiseScale;   // how many bumps fit across the orb (higher = smaller, busier bumps)
 uniform float uAmount;       // extra bump depth at full bass (GUI "amount")
 uniform float uRestAmount;   // bump depth in silence, so it always ripples
-uniform float uKickAmount;   // outward push at beatPulse = 1
+uniform float uSwell;        // 0..1, centred near 0.5: the overall spectrum level within its last half second (features.swell)
+uniform float uSwellAmount;  // outward push of the whole orb at uSwell = 1
+uniform float uKickAmount;   // extra outward push at beatPulse = 1
 uniform float uTrebleAmount; // depth of the fine "fizz" layer at full treble
 // The log bands (features.bands), one float each. MAX_BANDS comes from the
 // material's `defines` (PulsingOrb.ts); only the first uBandCount are live.
@@ -29,7 +31,7 @@ uniform float uSpectrumAmount; // outward push of a vertex whose band is at full
 
 // VARYINGS: per-vertex outputs the fragment shader reads. The GPU blends them
 // across each triangle, so every pixel gets a smooth in-between value.
-varying float vDisplacement; // how far this point was pushed out (+) or in (-)
+varying float vDisplacement; // how far this point was pushed out (+) or in (-), not counting the swell
 varying vec3 vViewNormal;    // surface normal in view space (camera at origin)
 varying vec3 vViewDir;       // from the surface toward the camera, view space
 
@@ -71,8 +73,15 @@ void main() {
   // becomes 0.25, while a loud band at 0.9 still reaches 0.81.
   float band = vertexBand(position);
 
+  // Swell: the whole orb grows when the spectrum gets fuller than it was a
+  // moment ago (a snare, a vocal entry, a synth stab) and shrinks when it
+  // thins out, in proportion to the change. Every vertex gets the same push,
+  // so the shape doesn't change, only its size.
+  float swell = uSwell * uSwellAmount;
+
   float displacement = big * (uRestAmount + uBass * uAmount)
-                     + uBeat * uKickAmount // kick: the whole orb swells at once
+                     + swell
+                     + uBeat * uKickAmount // kick: a small jolt on each beat, an accent on top of the swell
                      + fine * uTreble * uTrebleAmount
                      + band * band * uSpectrumAmount;
 
@@ -96,7 +105,10 @@ void main() {
   vec4 viewPosition = modelViewMatrix * vec4(displaced, 1.0);
   gl_Position = projectionMatrix * viewPosition;
 
-  vDisplacement = displacement;
+  // The swell is the same for every vertex, so it is left out of the colour.
+  // That way the colour keeps meaning "bump vs dent" (see orb.frag.glsl),
+  // instead of the whole orb flashing toward colour B on every swing.
+  vDisplacement = displacement - swell;
   // normalMatrix rotates normals into view space the same way modelViewMatrix
   // rotates positions (it is built so non-uniform scaling can't skew them).
   vViewNormal = normalize(normalMatrix * normal);

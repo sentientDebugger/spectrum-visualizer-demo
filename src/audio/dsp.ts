@@ -207,6 +207,20 @@ export function clamp01(x: number): number {
   return x < 0 ? 0 : x > 1 ? 1 : x;
 }
 
+/**
+ * Where `value` sits between `floor` (→ 0) and `full` (→ 1), clamped to 0..1.
+ * Use it to stretch the part of a range you care about over the whole 0..1:
+ * if a signal only ever wanders between 0.3 and 0.6, remap01(x, 0.3, 0.6)
+ * turns that into 0..1 and ignores everything below and above.
+ *
+ * If `full` ≤ `floor` there is no range to stretch over, so it becomes a step
+ * (1 at or above `full`, else 0) instead of dividing by zero.
+ */
+export function remap01(value: number, floor: number, full: number): number {
+  if (full <= floor) return value >= full ? 1 : 0;
+  return clamp01((value - floor) / (full - floor));
+}
+
 // ── Smoothing over time ──────────────────────────────────────────────────────
 
 /**
@@ -352,6 +366,115 @@ export class BeatDetector implements BeatDetectorOptions {
     this.count = 0;
     this.sinceBeat = Infinity;
     this.wasAbove = false;
+    this.primed = false;
+  }
+}
+
+// ── Range following ──────────────────────────────────────────────────────────
+
+export interface RangeFollowerOptions {
+  /** Speed (λ, per second) at which an old extreme fades back toward the current value. */
+  lambda: number;
+  /** Narrowest floor..full range; a narrower one is widened to this, around its midpoint. */
+  minSpan: number;
+}
+
+// Tuned for the orb's swell, the only user.
+export const RANGE_DEFAULTS: Readonly<RangeFollowerOptions> = {
+  // An old peak or dip fades ~63% of the way back in 1 / 1.87 ≈ 0.53 s, so the
+  // range tracks only the last half second or so. Then the remap follows
+  // CHANGES rather than levels: anything fuller than a moment ago maps above
+  // the middle, anything thinner below it. (A slow λ like 0.15, ~6.7 s,
+  // remembers several bars instead, and the remap shows how loud this part of
+  // the song is compared with the last few bars.)
+  lambda: 1.87,
+  // Small on purpose (4% of a 0..1 signal). On a dense song, with the short
+  // memory above, the real low and high of the last half second are wider
+  // than this about half the time, and then they ARE floor and full: the
+  // remap swings across nearly all of 0..1, saying where the signal sits
+  // within its own recent range. Min span only takes over in steadier
+  // moments, where it stops tiny wobbles being blown up to full swings, and
+  // only there does it set the sensitivity (a change of minSpan is a full
+  // 0 → 1 swing). Smaller = wider, twitchier swings; larger = calmer.
+  minSpan: 0.04,
+};
+
+/**
+ * Follows the recent low and high of a signal, like a meter's peak hold done
+ * both ways. Its `floor` and `full` go straight into remap01, which then
+ * stretches whatever range the signal has been using lately over 0..1, so a
+ * dense mix and a quiet one are judged against themselves, not a fixed scale.
+ *
+ * How "lately" is set by `lambda`. A long memory (seconds) gives the remap a
+ * sense of the song's loud and quiet parts. A short one (the default, about
+ * half a second) keeps the range hugging the signal, so the remap says where
+ * the signal sits within its own last half second: near 1 at a fresh high,
+ * near 0 at a fresh low, around 0.5 in between or when it holds steady.
+ *
+ * - It SNAPS to a new extreme: a value above `high` (or below `low`) moves it
+ *   there at once, so the range widens the moment the signal leaves it, and
+ *   the remapped value doesn't sit pinned at 0 or 1 while it catches up.
+ * - Otherwise each edge DECAYS toward the current value (with `damp`, so
+ *   frame-rate independent). The range narrows again when the signal gets
+ *   more even, and an old extreme is forgotten after a few multiples of 1/λ.
+ * - A MIN SPAN stops a steady sound from collapsing the range to nothing:
+ *   then the tiniest wobble would be blown up to a full 0 → 1 swing. Widened
+ *   around its midpoint, a steady sound remaps to about 0.5 instead. While
+ *   the range sits at this width (steady moments), minSpan sets the
+ *   sensitivity; when the signal moves more than that, the real low and
+ *   high take over.
+ * - The widened FLOOR is clamped at 0, so silence (low = high = 0) gives
+ *   floor 0 and full minSpan, which remaps silence to 0.
+ *
+ * After every update, low ≤ value ≤ high.
+ */
+export class RangeFollower implements RangeFollowerOptions {
+  lambda: number;
+  minSpan: number;
+
+  /** Recent low: snaps down to a lower value, drifts up toward the signal otherwise. */
+  low = 0;
+  /** Recent high: snaps up to a higher value, drifts down toward the signal otherwise. */
+  high = 0;
+
+  private primed = false;
+
+  constructor(options: Partial<RangeFollowerOptions> = {}) {
+    const o = { ...RANGE_DEFAULTS, ...options };
+    this.lambda = o.lambda;
+    this.minSpan = o.minSpan;
+  }
+
+  /** The value that should map to 0: `low`, or the bottom of the widened range if it is narrower than minSpan. */
+  get floor(): number {
+    if (this.high - this.low >= this.minSpan) return this.low;
+    return Math.max(0, (this.low + this.high) / 2 - this.minSpan / 2);
+  }
+
+  /** The value that should map to 1: `high`, or floor + minSpan if the range is narrower than minSpan. */
+  get full(): number {
+    if (this.high - this.low >= this.minSpan) return this.high;
+    return this.floor + this.minSpan;
+  }
+
+  /** Call once per frame with this frame's value. */
+  update(value: number, dt: number): void {
+    // Start both edges at the first value instead of 0, like BeatDetector's
+    // average: otherwise the range would start as 0..value, a fake "quiet
+    // moment" that takes several seconds to fade.
+    if (!this.primed) {
+      this.low = value;
+      this.high = value;
+      this.primed = true;
+      return;
+    }
+    this.high = value > this.high ? value : damp(this.high, value, this.lambda, dt);
+    this.low = value < this.low ? value : damp(this.low, value, this.lambda, dt);
+  }
+
+  reset(): void {
+    this.low = 0;
+    this.high = 0;
     this.primed = false;
   }
 }

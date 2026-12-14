@@ -3,6 +3,7 @@ import {
   BAND_MAX_HZ,
   BAND_MIN_HZ,
   BeatDetector,
+  RangeFollower,
   averageAmplitude,
   averageRange,
   bandBinRanges,
@@ -16,6 +17,7 @@ import {
   interpolate,
   logBandEdges,
   maxRange,
+  remap01,
   rms,
   sampleBand,
 } from './dsp';
@@ -156,6 +158,38 @@ describe('averageRange, rms, clamp01', () => {
   });
 });
 
+describe('remap01', () => {
+  it('is 0 at or below the floor and 1 at or above full', () => {
+    expect(remap01(0.1, 0.2, 0.7)).toBe(0);
+    expect(remap01(0.2, 0.2, 0.7)).toBe(0);
+    expect(remap01(-5, 0.2, 0.7)).toBe(0);
+    expect(remap01(0.7, 0.2, 0.7)).toBe(1);
+    expect(remap01(0.9, 0.2, 0.7)).toBe(1);
+    expect(remap01(5, 0.2, 0.7)).toBe(1);
+  });
+
+  it('maps the midpoint to 0.5', () => {
+    expect(remap01(0.45, 0.2, 0.7)).toBeCloseTo(0.5, 12);
+  });
+
+  it('is linear in between', () => {
+    // Equal steps in the input give equal steps out.
+    for (let k = 0; k <= 10; k++) {
+      const t = k / 10;
+      expect(remap01(0.2 + t * 0.5, 0.2, 0.7)).toBeCloseTo(t, 12);
+    }
+  });
+
+  it('becomes a step when floor == full (no division by zero)', () => {
+    expect(remap01(0.49, 0.5, 0.5)).toBe(0);
+    expect(remap01(0.5, 0.5, 0.5)).toBe(1);
+    expect(remap01(0.51, 0.5, 0.5)).toBe(1);
+    // full below floor: the same step, at `full`.
+    expect(remap01(0.3, 0.6, 0.4)).toBe(0);
+    expect(remap01(0.4, 0.6, 0.4)).toBe(1);
+  });
+});
+
 /** Steps `damp` from `start` toward `target` for `seconds` at `fps`. */
 function runDamp(start: number, target: number, lambda: number, seconds: number, fps: number): number {
   let x = start;
@@ -284,6 +318,112 @@ describe('BeatDetector', () => {
     expect(det.count).toBe(0);
     expect(det.average).toBe(0);
     expect(det.pulse).toBe(0);
+  });
+});
+
+/** Feeds `follower` the value `signal(t)` for `seconds` at `fps` (no priming frame of its own). */
+function runRange(follower: RangeFollower, signal: (t: number) => number, seconds: number, fps = 60): void {
+  const dt = 1 / fps;
+  const frames = Math.round(seconds * fps);
+  for (let i = 0; i < frames; i++) follower.update(signal(i * dt), dt);
+}
+
+describe('RangeFollower', () => {
+  it('primes both edges on the first value', () => {
+    const r = new RangeFollower();
+    r.update(0.4, 1 / 60);
+    expect(r.low).toBe(0.4);
+    expect(r.high).toBe(0.4);
+  });
+
+  it('snaps up to a new high and down to a new low', () => {
+    const r = new RangeFollower();
+    r.update(0.4, 1 / 60);
+    r.update(0.7, 1 / 60);
+    expect(r.high).toBe(0.7);
+    r.update(0.1, 1 / 60);
+    expect(r.low).toBe(0.1);
+  });
+
+  it('decays each edge toward the value at the damp rate, the same at 60 and 120 fps', () => {
+    // An explicit λ, slow enough that after 4 s the edge is still far from the
+    // value (e^−2 ≈ 0.14), so the check measures the rate, not just "it got there".
+    const lambda = 0.5;
+    for (const fps of [60, 120]) {
+      // A high of 1 left behind by a value that drops to 0 and stays there.
+      const down = new RangeFollower({ lambda });
+      down.update(1, 1 / fps);
+      runRange(down, () => 0, 4, fps);
+      expect(down.low).toBe(0);
+      expect(down.high).toBeCloseTo(Math.exp(-lambda * 4), 9);
+
+      // And a low of 0 left behind by a value that rises to 1.
+      const up = new RangeFollower({ lambda });
+      up.update(0, 1 / fps);
+      runRange(up, () => 1, 4, fps);
+      expect(up.high).toBe(1);
+      expect(up.low).toBeCloseTo(1 - Math.exp(-lambda * 4), 9);
+    }
+  });
+
+  it('keeps low ≤ value ≤ high after every update', () => {
+    const r = new RangeFollower({ lambda: 2 }); // fast decay, so the edges often sit close to the value
+    // A deterministic wobble with jumps, sampled at uneven frame times.
+    for (let i = 0; i < 2000; i++) {
+      const v = 0.5 + 0.3 * Math.sin(i * 0.37) * Math.sin(i * 0.011) + (i % 97 === 0 ? 0.2 : 0);
+      r.update(v, (1 + (i % 3)) / 120);
+      expect(r.low).toBeLessThanOrEqual(v);
+      expect(r.high).toBeGreaterThanOrEqual(v);
+    }
+  });
+
+  it('uses low and high as floor and full when they are at least minSpan apart', () => {
+    const r = new RangeFollower({ minSpan: 0.1 });
+    r.low = 0.2;
+    r.high = 0.6;
+    expect(r.floor).toBe(0.2);
+    expect(r.full).toBe(0.6);
+  });
+
+  it('widens a collapsed range to minSpan around its midpoint, so a steady sound maps to 0.5', () => {
+    const r = new RangeFollower({ minSpan: 0.1 });
+    r.update(0.5, 1 / 60);
+    runRange(r, () => 0.5, 2);
+    expect(r.floor).toBeCloseTo(0.45, 12);
+    expect(r.full).toBeCloseTo(0.55, 12);
+    expect(remap01(0.5, r.floor, r.full)).toBeCloseTo(0.5, 12);
+
+    // Narrower than minSpan but not collapsed: same rule, around the midpoint.
+    r.low = 0.48;
+    r.high = 0.52;
+    expect(r.floor).toBeCloseTo(0.45, 12);
+    expect(r.full).toBeCloseTo(0.55, 12);
+  });
+
+  it('never puts the floor below 0, and maps silence to 0', () => {
+    const r = new RangeFollower({ minSpan: 0.1 });
+    r.update(0.02, 1 / 60);
+    expect(r.floor).toBe(0);
+    expect(r.full).toBeCloseTo(0.1, 12);
+
+    const silent = new RangeFollower({ minSpan: 0.1 });
+    silent.update(0, 1 / 60);
+    runRange(silent, () => 0, 2);
+    expect(silent.floor).toBe(0);
+    expect(silent.full).toBe(0.1);
+    expect(remap01(0, silent.floor, silent.full)).toBe(0);
+  });
+
+  it('reset() clears the edges and primes again on the next value', () => {
+    const r = new RangeFollower();
+    r.update(0.2, 1 / 60);
+    r.update(0.8, 1 / 60);
+    r.reset();
+    expect(r.low).toBe(0);
+    expect(r.high).toBe(0);
+    r.update(0.6, 1 / 60);
+    expect(r.low).toBe(0.6);
+    expect(r.high).toBe(0.6);
   });
 });
 

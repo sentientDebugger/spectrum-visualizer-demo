@@ -25,11 +25,13 @@ export class PostFx {
   /** GUI toggle. Off = bypass the composer and draw straight to the canvas. */
   enabled = true;
   // strength = base + level × levelGain + beatPulse × beatGain (see bloomStrength).
-  // Music keeps `level` around 0.5–0.9, so this rests near 0.5 and peaks at 1.0
-  // on a loud beat. Much higher and the glow swamps the orb's surface detail.
+  // Music keeps `level` around 0.5–0.9, so this rests near 0.5 and peaks around
+  // 0.7 on a loud beat. Much higher and the glow swamps the orb's surface
+  // detail. The beat flash is small on purpose: the orb's swell already
+  // reacts to the kick (and to everything else), so the bloom only accents it.
   base = 0.3;
   levelGain = 0.3;
-  beatGain = 0.4;
+  beatGain = 0.15;
 
   private readonly renderer: WebGLRenderer;
   private readonly composer: EffectComposer;
