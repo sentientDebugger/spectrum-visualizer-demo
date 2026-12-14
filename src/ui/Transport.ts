@@ -17,6 +17,8 @@ const PAUSE_LABEL = '❚❚'; // ❚❚
  * reads it every frame instead of waiting for the element's `timeupdate`
  * event, which fires only about four times a second and would make the thumb
  * jump. Dragging the thumb seeks as it moves, so the visuals follow the scrub.
+ *
+ * Space also toggles play/pause while nothing on the page has focus.
  */
 export class Transport {
   private readonly engine: AudioEngine;
@@ -61,6 +63,7 @@ export class Transport {
     // On the window: the pointer may be released outside the slider.
     window.addEventListener('pointerup', this.endDrag);
     window.addEventListener('pointercancel', this.endDrag);
+    window.addEventListener('keydown', this.onWindowKeyDown);
 
     this.root.append(this.playButton, this.positionLabel, this.slider, this.durationLabel);
     // Prepend: the bar goes on top of whatever the dock already holds (the HUD).
@@ -116,6 +119,17 @@ export class Transport {
     // With step="any" the browser picks its own arrow step; use a fixed jump instead.
     e.preventDefault();
     this.engine.position += delta;
+  };
+
+  private readonly onWindowKeyDown = (e: KeyboardEvent): void => {
+    if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    if (e.code !== 'Space') return;
+    // Only when nothing has focus (e.g. after a click on the stage). A focused
+    // button or checkbox already turns Space into a click, so acting here too
+    // would toggle twice and cancel out.
+    if (e.target !== document.body) return;
+    e.preventDefault();
+    this.engine.togglePlay().catch((err: unknown) => console.error('[audio]', err));
   };
 
   private readonly endDrag = (): void => {
