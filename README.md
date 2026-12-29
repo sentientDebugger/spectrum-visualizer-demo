@@ -2,6 +2,8 @@
 
 **Live demo:** <https://sentientdebugger.github.io/spectrum-visualizer-demo/> (click to start; the built-in test signal plays, or load your own audio file, which stays in your browser)
 
+![The visualizer playing an audio file: a glowing, bristly orb in the centre with green particles around it, the debug HUD at bottom left and the control panel on the right](public/img/visualizer-screenshot.webp)
+
 A small browser app that listens to audio and turns it into 3D visuals: a ring of bars (one per frequency band), a pulsing orb, a particle cloud, bloom glow, and a camera that kicks on every beat. It is written to be read. Every audio and 3D concept used here has a home in one file, and this README is the map.
 
 You should be comfortable with TypeScript. You do not need to know audio DSP (digital signal processing) or 3D graphics; terms are explained the first time they appear. This was built in a set of phases as a small project to help learn about audio DSP and 3D graphics.
@@ -225,7 +227,7 @@ spectrum-visualizer-demo/
 ├── index.html
 ├── package.json
 ├── vite.config.ts            relative asset paths
-├── public/                   copied as-is into the build (third-party notices)
+├── public/                   copied as-is into the build (third-party notices, README screenshot)
 └── src/
     ├── main.ts               wiring and frame loop
     ├── types.ts              AudioFeatures and Visual
